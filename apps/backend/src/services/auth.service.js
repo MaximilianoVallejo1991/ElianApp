@@ -36,7 +36,15 @@ export async function register({ email, nickName, password, inviteToken }) {
     throw new AppError('EMAIL_EXISTS', 400, 'Email already registered');
   }
 
-  const existingNick = await prisma.user.findUnique({ where: { nickName } });
+  // `findFirst` + explicit `email: { not: null }` (not `findUnique`):
+  // nickName's unique index is now partial, scoped to credentialed rows
+  // only (design.md ADR-1). A plain `findUnique({ where: { nickName } })`
+  // has no knowledge of that predicate and can resolve to an unclaimed
+  // placeholder row (email: null), wrongly blocking a real registration
+  // that wants to reuse a placeholder's display name.
+  const existingNick = await prisma.user.findFirst({
+    where: { nickName, email: { not: null } },
+  });
   if (existingNick) {
     throw new AppError('NICKNAME_EXISTS', 400, 'Nickname already taken');
   }
@@ -78,7 +86,12 @@ export async function register({ email, nickName, password, inviteToken }) {
 export async function login({ email, password }) {
   const user = await prisma.user.findUnique({ where: { email } });
 
-  if (!user) {
+  // Fail closed, indistinguishably from an unknown email (design.md
+  // ADR-8): a credential-less placeholder row (`hashedPassword: null`)
+  // must never authenticate, and the rejection must use the SAME code as
+  // "no such user" so a login attempt can never be used to probe for the
+  // existence of an unclaimed placeholder.
+  if (!user || !user.hashedPassword) {
     throw new AppError('INVALID_CREDENTIALS', 401, 'Invalid credentials');
   }
 
@@ -110,7 +123,12 @@ export async function login({ email, password }) {
 export async function generateResetToken(email) {
   const user = await prisma.user.findUnique({ where: { email } });
 
-  if (!user) {
+  // Security-critical (design.md ADR-8): a credential-less placeholder
+  // row must return the SAME `null` an unknown email returns. Without
+  // this guard, if a placeholder ever acquired an email before a
+  // password, password reset would become an alternate, token-free claim
+  // path that bypasses the single-use claim-token flow entirely.
+  if (!user || !user.hashedPassword) {
     // Security: never reveal whether the email exists
     return null;
   }
@@ -148,6 +166,17 @@ export async function resetPassword(rawToken, newPassword) {
   });
 
   if (!user) {
+    throw new AppError('INVALID_TOKEN', 400, 'Invalid or expired reset link');
+  }
+
+  // Orchestrator override of ADR-8 (task 1.10): `generateResetToken`'s
+  // guard above makes this branch unreachable through the normal
+  // issuance path — a credential-less row can never obtain a valid
+  // `passwordResetToken` in the first place (see the reachability-proof
+  // test in auth.service.test.js). This explicit check stays anyway as
+  // defense in depth: it costs one `if`, and a reachability proof is
+  // only as durable as the next refactor.
+  if (!user.hashedPassword) {
     throw new AppError('INVALID_TOKEN', 400, 'Invalid or expired reset link');
   }
 
