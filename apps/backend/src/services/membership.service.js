@@ -64,11 +64,15 @@ export async function inviteMember(groupId, target, inviterId) {
   }
 
   // -- Find target user -------------------------------------------------------
-  const whereClause = target.email
-    ? { email: target.email }
-    : { nickName: target.nickName };
-
-  const targetUser = await prisma.user.findUnique({ where: whereClause });
+  // nickName lookup uses `findFirst` + explicit `email: { not: null }`
+  // (not `findUnique`): this is an AUTHORIZATION path (it resolves WHO
+  // gets invited), so it must never resolve an unclaimed placeholder
+  // (design.md ADR-1) — a placeholder has no email/password and could
+  // never accept the invite. Email lookup is untouched: email stays a
+  // plain, global unique column.
+  const targetUser = target.email
+    ? await prisma.user.findUnique({ where: { email: target.email } })
+    : await prisma.user.findFirst({ where: { nickName: target.nickName, email: { not: null } } });
 
   if (!targetUser) {
     throw new AppError('USER_NOT_FOUND', 404, 'User not found');
