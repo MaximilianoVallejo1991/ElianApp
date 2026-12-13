@@ -15,9 +15,15 @@
 --     unique index with a boolean predicate (`isCurrent: true`).
 --
 -- ROLLBACK NOTE (no separate runbook exists in this repo — this header is
--- the record): forward migration is zero-risk, every existing row has
--- both email and hashedPassword, so the new partial index admits exactly
--- the same rows the old global index did. Reverting this migration is
+-- the record): forward migration is zero-risk FOR DATA INTEGRITY — every
+-- existing row has both email and hashedPassword, so the new partial
+-- index admits exactly the same rows the old global index did. This does
+-- NOT mean zero-risk for AVAILABILITY: DROP INDEX + a non-CONCURRENTLY
+-- CREATE UNIQUE INDEX inside one transaction takes a brief write-blocking
+-- lock on `User` while the index builds. Accepted as negligible at this
+-- table's current size; CONCURRENTLY is unavailable here because Prisma
+-- runs migrations inside a transaction and Postgres forbids
+-- CREATE INDEX CONCURRENTLY inside one. Reverting this migration is
 -- SAFE ONLY WHILE ZERO CREDENTIAL-LESS ROWS EXIST — restoring
 -- `hashedPassword` to NOT NULL fails on any NULL row, and restoring the
 -- global unique `nickName` index fails on any duplicate, which only

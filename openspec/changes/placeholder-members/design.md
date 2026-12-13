@@ -288,7 +288,7 @@ CREATE UNIQUE INDEX "User_nickName_credentialed_key"
   ON "User"("nickName") WHERE "email" IS NOT NULL;
 ```
 
-Forward-safe on existing data: every current row has both an email and a password, so the new partial index admits exactly the rows the old one did. **Zero-risk forward.**
+Forward-safe on existing data: every current row has both an email and a password, so the new partial index admits exactly the rows the old one did. **Zero-risk forward, for data integrity.** This does not scope out availability: `DROP INDEX` plus a non-`CONCURRENTLY` `CREATE UNIQUE INDEX` inside one transaction takes a brief write-blocking lock on `User` while the index rebuilds — accepted as negligible at this table's current size. `CONCURRENTLY` is unavailable here because Prisma wraps migrations in a transaction and Postgres forbids `CREATE INDEX CONCURRENTLY` inside one.
 
 **Rollback — one unified rule:**
 

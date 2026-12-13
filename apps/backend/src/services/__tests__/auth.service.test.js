@@ -93,6 +93,10 @@ describe('login — credential-less guard (ADR-8)', () => {
 
 describe('generateResetToken — credential-less guard (ADR-8, security-critical)', () => {
   it('returns null for a credential-less placeholder row, identical to an unknown email', async () => {
+    // Also backs up resetPassword's explicit guard (task 1.9): `passwordResetToken`
+    // is only ever written inside this function, and since no `update` call happens
+    // here for a credential-less row, resetPassword's lookup by that token hash can
+    // never resolve to a credential-less row through the normal issuance path.
     prisma.user.findUnique.mockResolvedValue(placeholderUser({ email: 'leaked@nowhere.invalid' }));
 
     const result = await generateResetToken('leaked@nowhere.invalid');
@@ -117,22 +121,6 @@ describe('generateResetToken — credential-less guard (ADR-8, security-critical
 
     expect(result).toMatchObject({ userEmail: 'alice@example.com' });
     expect(result.rawToken).toEqual(expect.any(String));
-  });
-});
-
-describe('generateResetToken — reachability proof (backs up resetPassword guard, task 1.9)', () => {
-  it('a credential-less row can never hold a valid passwordResetToken, because generateResetToken never sets one for it', async () => {
-    // Exhaustive proof by construction: the ONLY place `passwordResetToken`
-    // is ever written is inside `generateResetToken`, and the test above
-    // proves that function returns early (no `prisma.user.update` call) for
-    // every credential-less row. Therefore `resetPassword`'s lookup by
-    // `passwordResetToken` hash can never resolve to a credential-less row
-    // through the normal issuance path.
-    prisma.user.findUnique.mockResolvedValue(placeholderUser());
-
-    await generateResetToken('placeholder@nowhere.invalid');
-
-    expect(prisma.user.update).not.toHaveBeenCalled();
   });
 });
 
