@@ -1,0 +1,92 @@
+# Tasks: Placeholder Members (Slice 1 — Backend)
+
+Strict TDD. Runner: `pnpm --filter backend test && pnpm --filter frontend test`. Frontend UI is OUT OF SCOPE — no frontend tasks below. ADR numbers reference `design.md`.
+
+## Review Workload Forecast
+
+| Field | Value |
+|---|---|
+| Estimated changed lines | 600-750 (design estimate; confirmed by file-level breakdown below) |
+| 400-line budget risk | High |
+| Chained PRs recommended | Yes |
+| Suggested split | PR1 → PR2, PR3 (parallel-safe after PR1) → PR4 (fully independent) |
+| Delivery strategy | ask-on-risk |
+| Chain strategy | **`feature-branch-chain`** — chosen by user for coordinated rollback across all 4 PRs. `stacked-to-main` was the phase recommendation (each PR is independently shippable per design.md); PR4 in particular has no dependency on PR1 and pays a small cost for chain consistency. |
+
+```text
+Decision needed before apply: Yes
+Chained PRs recommended: Yes
+Chain strategy: feature-branch-chain
+400-line budget risk: High
+```
+
+### Suggested Work Units
+
+| PR | Content | Base | Verification | Rollback |
+|---|---|---|---|---|
+| 1 | Schema+migration, ADR-8 guards (+override), **both** `findUnique→findFirst` fixes (`auth.service.js:39`, `membership.service.js:71`), mock harness | main | `auth.service.test.js`, `password.test.js`, membership invite-slice test, `prisma migrate dev` | Revert 2 services+mock; migration safe — zero placeholders exist yet |
+| 2 | `addPlaceholder`, `renamePlaceholder`, removal coverage, new endpoints/schemas | PR1 | `membership.service.test.js` full suite | Revert controller/routes/schemas/service adds; orphan placeholders harmless (no claim path) |
+| 3 | Claim issue+consume (`generateClaimLink`/`validateClaimToken`/`consumeClaimToken`) | PR1 (schema only; independent of PR2's code, needs a placeholder fixture in tests) | `invite.service.test.js`, `claim-concurrency.test.js` | Revert invite service/controller/claim.routes/index.js mount; claims go inert |
+| 4 | Payment owner bypass (ADR-9) | main | extended `payment-concurrency.test.js` | Revert 2-line conditional |
+
+**Sequencing correction vs. design.md's file table**: `membership.service.js:71`'s `findFirst` fix MUST ship in **PR1**, not PR2. Once the migration lands, `nickName` is no longer a full unique key, so Prisma's generated client drops it from `findUnique`'s where-unique-input — deferring this breaks the build the instant PR1 merges.
+
+---
+
+## Phase 0 — Spike (blocking, before any schema edit)
+
+- [ ] 0.1 Verify `@@unique([nickName], where: { email: { not: null } })` is accepted by `prisma format`/`migrate dev --create-only` on the nullable `email` column. Prior art: `Period_groupId_key` already uses this mechanism on `isCurrent` (boolean) — confirm the `IS NOT NULL` predicate generates equivalently. If rejected, hand-write `CREATE UNIQUE INDEX "User_nickName_credentialed_key" ON "User"("nickName") WHERE "email" IS NOT NULL;` in the migration instead.
+
+## Phase 1 (PR1) — Schema, auth guards, nickName lookup fix, harness
+
+- [ ] 1.1 Extend `src/lib/__mocks__/prisma.js`: add `user: { findUnique, findFirst, create, update, updateMany }`; add `groupMember: { create, update, count }` next to existing `findUnique`/`findMany`.
+- [ ] 1.2 `prisma/schema.prisma`: `hashedPassword` → `String?`; add `claimToken String? @unique`, `claimExpires DateTime?`; replace global `nickName @unique` with the partial index from 0.1. New migration with a header comment: rollback safe only while zero credential-less rows exist; once a placeholder carries expense history the migration is effectively one-way (`Expense.payer` has no `onDelete`; no password to back-fill). No separate runbook exists in this repo — the migration header is the record.
+- [ ] 1.3 [RED] `src/utils/__tests__/password.test.js`: `comparePassword(plain, null)` → `false`, no throw.
+- [ ] 1.4 [GREEN] `utils/password.js`: `comparePassword` — `if (!hash) return false;` guard.
+- [ ] 1.5 [RED] `src/services/__tests__/auth.service.test.js` (new): `login` with `hashedPassword: null` → `INVALID_CREDENTIALS` 401, identical to unknown-email; `comparePassword` never called.
+- [ ] 1.6 [GREEN] `auth.service.js:79` login — `if (!user || !user.hashedPassword)` before `comparePassword`.
+- [ ] 1.7 [RED] add: `generateResetToken` on a credential-less row → `null`, identical to unknown email.
+- [ ] 1.8 [GREEN] `auth.service.js:110` — `if (!user || !user.hashedPassword) return null;` (security-critical per ADR-8).
+- [ ] 1.9 [RED] add: a credential-less row can never hold a valid `passwordResetToken` (reachability proof, post-1.8).
+- [ ] 1.10 [GREEN — orchestrator override of ADR-8] `auth.service.js:143` `resetPassword` — add an explicit `if (!user.hashedPassword) throw new AppError('INVALID_TOKEN', 400, ...)` guard even though 1.8 makes it unreachable. Defense in depth costs one `if`; a reachability proof is only as durable as the next refactor. 1.9's test stays — it backs up this guard, not replaced by it.
+- [ ] 1.11 [RED] add: `register`'s nickName check never resolves an existing placeholder (a real account CAN reuse a placeholder's nickName); two real accounts still collide (`NICKNAME_EXISTS`).
+- [ ] 1.12 [GREEN] `auth.service.js:39`: `findUnique({nickName})` → `findFirst({ where: { nickName, email: { not: null } } })`.
+- [ ] 1.13 [RED] `src/services/__tests__/membership.service.test.js` (new, invite-slice): `inviteMember`'s nickName lookup never resolves an unclaimed placeholder — authorization path.
+- [ ] 1.14 [GREEN] `membership.service.js:71`: same `findUnique→findFirst` conversion (see sequencing correction above).
+
+## Phase 2 (PR2) — Placeholder creation, rename, removal
+
+- [ ] 2.1 [RED] add to `membership.service.test.js`: `addPlaceholder(groupId, { nickName }, ownerId)` — 403 non-owner; creates `User{email:null, hashedPassword:null}`; membership `ACTIVE` immediately; `GROUP_FULL` 400 at 10; rejects empty `nickName`.
+- [ ] 2.2 [GREEN] `membership.service.js`: implement `addPlaceholder` (reuse `countCurrentMembers`, ADR-5; `$transaction` user.create+groupMember.create).
+- [ ] 2.3 [RED] add: nickName collision matrix — two placeholders may share; placeholder may share with a real account; two real accounts may not.
+- [ ] 2.4 [GREEN] `addPlaceholder` nickName validation via the same `findFirst({nickName, email:{not:null}})` predicate.
+- [ ] 2.5 [RED] add: `renamePlaceholder(groupId, targetUserId, nickName, requesterId)` — owner-only; 404 wrong-group `targetUserId`; `FORBIDDEN` once claimed.
+- [ ] 2.6 [GREEN] implement `renamePlaceholder` per ADR-7 guards.
+- [ ] 2.7 [RED] add: `removeMember` on a placeholder — `REMOVED`, `User` row/history untouched; assert `Group.ownerId` never resolves to a placeholder (owner-never-placeholder invariant).
+- [ ] 2.8 Confirm 2.7 passes with zero code change (`removeMember` reused verbatim, ADR-6) — test-only task.
+- [ ] 2.9 `membership.controller.js` + `membership.routes.js`: add owner-protected `POST /groups/:groupId/members/placeholder` and `PATCH /groups/:groupId/members/:userId/name`.
+- [ ] 2.10 `src/schemas/group.schemas.js`: `addPlaceholderSchema`/`renamePlaceholderSchema` (`{ nickName: non-empty string }`); wire via `validate()`.
+
+## Phase 3 (PR3) — Claim issue + consume
+
+- [ ] 3.1 [RED] `src/services/__tests__/invite.service.test.js` (new): `generateClaimLink` — owner-only; stores `sha256(rawToken)`; raw token returned once; `claimExpires` = +24h.
+- [ ] 3.2 [GREEN] implement `generateClaimLink` (shape from `generateInviteLink`, storage from reset — ADR-4).
+- [ ] 3.3 [RED] add: `validateClaimToken` — unknown/expired → `INVALID_TOKEN`/`TOKEN_EXPIRED`; valid → bound placeholder info.
+- [ ] 3.4 [GREEN] implement `validateClaimToken`.
+- [ ] 3.5 [RED] add: `consumeClaimToken` happy path — credentials set on the SAME `User.id`; token cleared; `EMAIL_EXISTS`/`NICKNAME_EXISTS` rejected before any write.
+- [ ] 3.6 [GREEN] implement `consumeClaimToken` validations-then-write.
+- [ ] 3.7 [RED] `src/services/__tests__/claim-concurrency.test.js` (new, mirrors `payment-concurrency.test.js` structure+disclaimer): second concurrent consume on the same token → `ALREADY_CLAIMED` 409, first success unaffected.
+- [ ] 3.8 [GREEN] wrap the write in `assertAtomicTransition(tx.user, {where:{id, claimToken:hash, email:null}, ...errorCode:'ALREADY_CLAIMED'})` inside `$transaction`.
+- [ ] 3.9 [RED] add: expired `claimExpires` → `TOKEN_EXPIRED` 410, no credentials changed.
+- [ ] 3.10 [GREEN] expiry check before the transaction.
+- [ ] 3.11 [RED] add: `ACTIVE` placeholder claims successfully at a full (10-member) group; `REMOVED` placeholder's claim re-checks the cap and fails `GROUP_FULL`.
+- [ ] 3.12 [GREEN] skip cap check for `ACTIVE`; gate cap-check+reactivate on `REMOVED` (ADR-5 consequence).
+- [ ] 3.13 New `src/routes/claim.routes.js`: `POST /groups/:groupId/members/:userId/claim-link` (owner) + `GET`/`POST /claims/:token` (public). Add `generateClaim`/`validateClaim`/`consumeClaim` to `invite.controller.js`. Mount `claimRoutes` twice in `src/index.js` (`/claims` top-level + `/groups/:groupId`), mirroring `invite.routes.js`'s dual mount.
+- [ ] 3.14 `src/schemas/auth.schemas.js`: `consumeClaimSchema` (`email`, `password` min 6, `nickName` per `registerSchema`).
+
+## Phase 4 (PR4) — Payment owner bypass (independent of 1-3)
+
+- [ ] 4.1 [RED] extend `payment-concurrency.test.js` (or new `payment.service.test.js`): owner accepts on behalf of a credentialed member AND a placeholder; non-owner/non-receiver still 403; concurrent accept still one `ACCEPTED`+one `NOT_PENDING` 409.
+- [ ] 4.2 [GREEN] `payment.service.js:288`: `if (payment.toUserId !== userId && payment.group.ownerId !== userId)`.
+- [ ] 4.3 [RED] same three cases for `rejectPayment`.
+- [ ] 4.4 [GREEN] `payment.service.js:357`: identical bypass condition (ADR-9 — zero new queries, `group.ownerId` already selected).
