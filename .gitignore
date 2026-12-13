@@ -25,3 +25,5 @@ check-engram.js
 update-engram-export.js
 sync-engram.js
 .vite/
+apps/backend/.atl/
+extra documents/
