@@ -35,24 +35,27 @@ Chain strategy: feature-branch-chain
 
 ## Phase 0 — Spike (blocking, before any schema edit)
 
-- [ ] 0.1 Verify `@@unique([nickName], where: { email: { not: null } })` is accepted by `prisma format`/`migrate dev --create-only` on the nullable `email` column. Prior art: `Period_groupId_key` already uses this mechanism on `isCurrent` (boolean) — confirm the `IS NOT NULL` predicate generates equivalently. If rejected, hand-write `CREATE UNIQUE INDEX "User_nickName_credentialed_key" ON "User"("nickName") WHERE "email" IS NOT NULL;` in the migration instead.
+- [x] 0.1 Verify `@@unique([nickName], where: { email: { not: null } })` is accepted by `prisma format`/`migrate dev --create-only` on the nullable `email` column. Prior art: `Period_groupId_key` already uses this mechanism on `isCurrent` (boolean) — confirm the `IS NOT NULL` predicate generates equivalently. If rejected, hand-write `CREATE UNIQUE INDEX "User_nickName_credentialed_key" ON "User"("nickName") WHERE "email" IS NOT NULL;` in the migration instead.
+  - VERDICT: ACCEPTED. `prisma validate`/`prisma format` pass; the generated migration SQL (via `prisma migrate diff` against a local shadow database, since `migrate dev` refuses non-interactive shells) confirms Postgres emits `CREATE UNIQUE INDEX "User_nickName_key" ON "User"("nickName") WHERE ("email" IS NOT NULL);` — the predicate generates equivalently to `Period_groupId_key`. Migration applied locally.
+  - CORRECTION to design's stated premise: `nickName` is NOT dropped from the generated `UserWhereUniqueInput` type once the index is partial (same as `Period.groupId`, which also stays in `PeriodWhereUniqueInput`) — Prisma 7.8 with `partialIndexes` keeps partial-unique fields in the where-unique-input. The build does not literally break. The `findUnique`→`findFirst` conversions remain mandatory anyway for a different, more serious reason: `findUnique({ where: { nickName } })` has no knowledge of the partial predicate and can silently resolve to whichever row Postgres returns when a placeholder and a real account share a nickName — a correctness/security defect on two paths that are both effectively authorization-adjacent (register's uniqueness check, inviteMember's target resolution).
 
 ## Phase 1 (PR1) — Schema, auth guards, nickName lookup fix, harness
 
-- [ ] 1.1 Extend `src/lib/__mocks__/prisma.js`: add `user: { findUnique, findFirst, create, update, updateMany }`; add `groupMember: { create, update, count }` next to existing `findUnique`/`findMany`.
-- [ ] 1.2 `prisma/schema.prisma`: `hashedPassword` → `String?`; add `claimToken String? @unique`, `claimExpires DateTime?`; replace global `nickName @unique` with the partial index from 0.1. New migration with a header comment: rollback safe only while zero credential-less rows exist; once a placeholder carries expense history the migration is effectively one-way (`Expense.payer` has no `onDelete`; no password to back-fill). No separate runbook exists in this repo — the migration header is the record.
-- [ ] 1.3 [RED] `src/utils/__tests__/password.test.js`: `comparePassword(plain, null)` → `false`, no throw.
-- [ ] 1.4 [GREEN] `utils/password.js`: `comparePassword` — `if (!hash) return false;` guard.
-- [ ] 1.5 [RED] `src/services/__tests__/auth.service.test.js` (new): `login` with `hashedPassword: null` → `INVALID_CREDENTIALS` 401, identical to unknown-email; `comparePassword` never called.
-- [ ] 1.6 [GREEN] `auth.service.js:79` login — `if (!user || !user.hashedPassword)` before `comparePassword`.
-- [ ] 1.7 [RED] add: `generateResetToken` on a credential-less row → `null`, identical to unknown email.
-- [ ] 1.8 [GREEN] `auth.service.js:110` — `if (!user || !user.hashedPassword) return null;` (security-critical per ADR-8).
-- [ ] 1.9 [RED] add: a credential-less row can never hold a valid `passwordResetToken` (reachability proof, post-1.8).
-- [ ] 1.10 [GREEN — orchestrator override of ADR-8] `auth.service.js:143` `resetPassword` — add an explicit `if (!user.hashedPassword) throw new AppError('INVALID_TOKEN', 400, ...)` guard even though 1.8 makes it unreachable. Defense in depth costs one `if`; a reachability proof is only as durable as the next refactor. 1.9's test stays — it backs up this guard, not replaced by it.
-- [ ] 1.11 [RED] add: `register`'s nickName check never resolves an existing placeholder (a real account CAN reuse a placeholder's nickName); two real accounts still collide (`NICKNAME_EXISTS`).
-- [ ] 1.12 [GREEN] `auth.service.js:39`: `findUnique({nickName})` → `findFirst({ where: { nickName, email: { not: null } } })`.
-- [ ] 1.13 [RED] `src/services/__tests__/membership.service.test.js` (new, invite-slice): `inviteMember`'s nickName lookup never resolves an unclaimed placeholder — authorization path.
-- [ ] 1.14 [GREEN] `membership.service.js:71`: same `findUnique→findFirst` conversion (see sequencing correction above).
+- [x] 1.1 Extend `src/lib/__mocks__/prisma.js`: add `user: { findUnique, findFirst, create, update, updateMany }`; add `groupMember: { create, update, count }` next to existing `findUnique`/`findMany`.
+- [x] 1.2 `prisma/schema.prisma`: `hashedPassword` → `String?`; add `claimToken String? @unique`, `claimExpires DateTime?`; replace global `nickName @unique` with the partial index from 0.1. New migration with a header comment: rollback safe only while zero credential-less rows exist; once a placeholder carries expense history the migration is effectively one-way (`Expense.payer` has no `onDelete`; no password to back-fill). No separate runbook exists in this repo — the migration header is the record.
+  - Migration `20261213150000_placeholder_members_schema` generated and applied locally against `splitwise-db` (Docker confirmed up); `prisma generate` re-run afterward.
+- [x] 1.3 [RED] `src/utils/__tests__/password.test.js`: `comparePassword(plain, null)` → `false`, no throw.
+- [x] 1.4 [GREEN] `utils/password.js`: `comparePassword` — `if (!hash) return false;` guard.
+- [x] 1.5 [RED] `src/services/__tests__/auth.service.test.js` (new): `login` with `hashedPassword: null` → `INVALID_CREDENTIALS` 401, identical to unknown-email; `comparePassword` never called.
+- [x] 1.6 [GREEN] `auth.service.js:79` login — `if (!user || !user.hashedPassword)` before `comparePassword`.
+- [x] 1.7 [RED] add: `generateResetToken` on a credential-less row → `null`, identical to unknown email.
+- [x] 1.8 [GREEN] `auth.service.js:110` — `if (!user || !user.hashedPassword) return null;` (security-critical per ADR-8).
+- [x] 1.9 [RED] add: a credential-less row can never hold a valid `passwordResetToken` (reachability proof, post-1.8).
+- [x] 1.10 [GREEN — orchestrator override of ADR-8] `auth.service.js:143` `resetPassword` — add an explicit `if (!user.hashedPassword) throw new AppError('INVALID_TOKEN', 400, ...)` guard even though 1.8 makes it unreachable. Defense in depth costs one `if`; a reachability proof is only as durable as the next refactor. 1.9's test stays — it backs up this guard, not replaced by it.
+- [x] 1.11 [RED] add: `register`'s nickName check never resolves an existing placeholder (a real account CAN reuse a placeholder's nickName); two real accounts still collide (`NICKNAME_EXISTS`).
+- [x] 1.12 [GREEN] `auth.service.js:39`: `findUnique({nickName})` → `findFirst({ where: { nickName, email: { not: null } } })`.
+- [x] 1.13 [RED] `src/services/__tests__/membership.service.test.js` (new, invite-slice): `inviteMember`'s nickName lookup never resolves an unclaimed placeholder — authorization path.
+- [x] 1.14 [GREEN] `membership.service.js:71`: same `findUnique→findFirst` conversion (see sequencing correction above).
 
 ## Phase 2 (PR2) — Placeholder creation, rename, removal
 
