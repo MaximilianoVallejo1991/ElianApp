@@ -5,72 +5,84 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-
 }
 
 model Group {
-  id            String       @id @default(cuid())
-  name          String
-  currency      String       @default("ARS")
-  ownerId       String
-  balanceMode   BalanceMode  @default(DYNAMIC)
-  status        GroupStatus  @default(ACTIVE)
+  id          String      @id @default(cuid())
+  name        String
+  currency    String      @default("ARS")
+  ownerId     String
+  balanceMode BalanceMode @default(DYNAMIC)
+  status      GroupStatus @default(ACTIVE)
 
-  inviteToken   String?      @unique
+  inviteToken   String?   @unique
   inviteExpires DateTime?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  owner               User                 @relation("GroupOwner", fields: [ownerId], references: [id])
-  members             GroupMember[]
-  expenses            Expense[]
-  payments            Payment[]
-  periods             Period[]
+  owner    User          @relation("GroupOwner", fields: [ownerId], references: [id])
+  members  GroupMember[]
+  expenses Expense[]
+  payments Payment[]
+  periods  Period[]
 }
 
 model User {
-  id                 String   @id @default(cuid())
+  id String @id @default(cuid())
 
-  name               String?
-  lastName           String?
-  nickName           String?  @unique
+  name     String?
+  lastName String?
+  nickName String?
 
-  email              String?  @unique
-  hashedPassword     String
+  email          String? @unique
+  hashedPassword String?
 
-  passwordResetToken  String?
+  passwordResetToken   String?
   passwordResetExpires DateTime?
 
-  isActive           Boolean  @default(true)
+  claimToken   String?   @unique
+  claimExpires DateTime?
 
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  isActive Boolean @default(true)
 
-  groups             GroupMember[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  ownedGroups        Group[]    @relation("GroupOwner")
+  groups GroupMember[]
 
-  paidExpenses       Expense[] @relation("ExpensePayer")
-  createdExpenses    Expense[] @relation("ExpenseCreator")
+  ownedGroups Group[] @relation("GroupOwner")
 
-  sentPayments            Payment[]      @relation("PaymentSender")
-  receivedPayments        Payment[]      @relation("PaymentReceiver")
+  paidExpenses    Expense[] @relation("ExpensePayer")
+  createdExpenses Expense[] @relation("ExpenseCreator")
 
-  expenseSplits           ExpenseSplit[]
-  expenseItems            ExpenseItem[] @relation("ExpenseItemUser")
+  sentPayments     Payment[] @relation("PaymentSender")
+  receivedPayments Payment[] @relation("PaymentReceiver")
+
+  expenseSplits ExpenseSplit[]
+  expenseItems  ExpenseItem[]  @relation("ExpenseItemUser")
+
+  // Credentialed-only partial unique index (ADR-1): `nickName` stays the
+  // single display field for everyone, but uniqueness is scoped to rows
+  // that have an email — unclaimed placeholders (email = NULL) may share a
+  // nickName with each other or with a credentialed account without
+  // tripping P2002. Prior art: Period_groupId_key below already scopes a
+  // unique index with a boolean predicate (`isCurrent: true`); this is the
+  // same mechanism applied to an `IS NOT NULL` predicate on a nullable
+  // column.
+  @@unique([nickName], where: { email: { not: null } })
 }
 
 model GroupMember {
-  groupId  String
-  userId   String
-  status   MemberStatus @default(PENDING)
+  groupId String
+  userId  String
+  status  MemberStatus @default(PENDING)
 
   joinedAt DateTime?
-  isFrozen Boolean      @default(false)
+  isFrozen Boolean   @default(false)
 
-  group    Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  user     User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  group Group @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([groupId, userId])
   @@index([userId])
@@ -90,38 +102,38 @@ model Period {
   expenses Expense[]
   payments Payment[]
 
+  @@unique([groupId], where: { isCurrent: true })
   @@index([groupId])
   @@index([groupId, status])
   @@index([groupId, isCurrent])
-  @@unique([groupId], where: { isCurrent: true })
 }
 
 model Payment {
-  id         String   @id @default(cuid())
+  id String @id @default(cuid())
 
-  groupId    String
+  groupId String
 
   fromUserId String
   toUserId   String
 
-  amount     Decimal
+  amount Decimal
 
-  method     String?
+  method String?
 
-  paidAt     DateTime @default(now())
+  paidAt DateTime @default(now())
 
-  deletedAt  DateTime?
+  deletedAt DateTime?
 
   status          PaymentStatus @default(PENDING)
   rejectionReason String?
 
-  group       Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  period      Period?  @relation(fields: [periodId], references: [id], onDelete: SetNull)
-  periodId    String?
+  group    Group   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  period   Period? @relation(fields: [periodId], references: [id], onDelete: SetNull)
+  periodId String?
 
-  fromUser    User @relation("PaymentSender", fields: [fromUserId], references: [id])
+  fromUser User @relation("PaymentSender", fields: [fromUserId], references: [id])
 
-  toUser      User @relation("PaymentReceiver", fields: [toUserId], references: [id])
+  toUser User @relation("PaymentReceiver", fields: [toUserId], references: [id])
 }
 
 enum ExpenseCategory {
@@ -176,70 +188,70 @@ enum PaymentStatus {
 }
 
 model Expense {
-  id          String   @id @default(cuid())
+  id String @id @default(cuid())
 
-  groupId     String
+  groupId String
 
   payerId     String
   createdById String
 
   description String?
 
-  amount      Decimal
+  amount Decimal
 
-  date        DateTime @default(now())
+  date DateTime @default(now())
 
-  category    ExpenseCategory
-  splitType   ExpenseSplitType
+  category  ExpenseCategory
+  splitType ExpenseSplitType
 
-  status      ExpenseStatus @default(COMPLETED)
-  isLocked    Boolean       @default(true)
-  sharedCosts Decimal?      @default(0)
-  participantIds String[]   @default([])
+  status         ExpenseStatus @default(COMPLETED)
+  isLocked       Boolean       @default(true)
+  sharedCosts    Decimal?      @default(0)
+  participantIds String[]      @default([])
 
-  deletedAt   DateTime?
+  deletedAt DateTime?
 
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  group       Group        @relation(fields: [groupId], references: [id], onDelete: Cascade)
-  period      Period?      @relation(fields: [periodId], references: [id], onDelete: SetNull)
-  periodId    String?
+  group    Group   @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  period   Period? @relation(fields: [periodId], references: [id], onDelete: SetNull)
+  periodId String?
 
-  payer       User @relation("ExpensePayer", fields: [payerId], references: [id])
+  payer User @relation("ExpensePayer", fields: [payerId], references: [id])
 
-  createdBy   User @relation("ExpenseCreator", fields: [createdById], references: [id])
+  createdBy User @relation("ExpenseCreator", fields: [createdById], references: [id])
 
-  splits      ExpenseSplit[]
-  items       ExpenseItem[]
+  splits ExpenseSplit[]
+  items  ExpenseItem[]
 }
 
 model ExpenseSplit {
-  id          String   @id @default(cuid())
+  id String @id @default(cuid())
 
-  expenseId   String
-  userId      String
+  expenseId String
+  userId    String
 
-  amount      Decimal?
-  percentage  Decimal?
+  amount     Decimal?
+  percentage Decimal?
 
-  expense     Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
-  user        User    @relation(fields: [userId], references: [id])
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
 
   @@unique([expenseId, userId])
 }
 
 model ExpenseItem {
-  id          String   @id @default(cuid())
-  expenseId   String
-  userId      String
-  amount      Decimal
-  description String?  @default("mi gasto")
+  id           String   @id @default(cuid())
+  expenseId    String
+  userId       String
+  amount       Decimal
+  description  String?  @default("mi gasto")
   dateReported DateTime @default(now())
-  createdAt   DateTime @default(now())
+  createdAt    DateTime @default(now())
 
-  expense     Expense  @relation(fields: [expenseId], references: [id], onDelete: Cascade)
-  user        User     @relation("ExpenseItemUser", fields: [userId], references: [id])
+  expense Expense @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  user    User    @relation("ExpenseItemUser", fields: [userId], references: [id])
 
   @@unique([expenseId, userId])
   @@index([expenseId])
