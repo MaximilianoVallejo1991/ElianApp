@@ -18,7 +18,7 @@ export default function ClaimPage() {
   const { token } = useParams();
   const navigate = useNavigate();
   const { t } = useTranslation();
-  const { user, isLoading } = useAuth();
+  const { user, isLoading, refreshUser } = useAuth();
 
   // Token validation state — drives the spinner / terminal-error / form split.
   const [status, setStatus] = useState('loading'); // 'loading' | 'error' | 'ready'
@@ -66,6 +66,8 @@ export default function ClaimPage() {
     setSubmitting(true);
     try {
       await claimService.consume(token, { email, password, nickName });
+      // The claim sets the session cookie; load it so ProtectedRoute sees the user.
+      await refreshUser();
       navigate(`/groups/${tokenData.groupId}`, { replace: true });
     } catch (err) {
       setSubmitErrorCode(err.code);
