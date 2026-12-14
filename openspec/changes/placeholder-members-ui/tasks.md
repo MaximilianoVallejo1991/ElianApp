@@ -77,6 +77,11 @@ Tracker stays draft/no-merge until PR3 is reviewed; only the tracker merges to m
 
 ## Phase 4: Final Verification
 
-- [ ] 4.1 `pnpm --filter frontend exec vitest run`: confirm 4→6 files pass; backend stays 17 files/172 tests unchanged
-- [ ] 4.2 Diff `en.json`/`es.json`: confirm key-for-key parity for every new namespace [R7]
-- [ ] 4.3 Confirm `FRONTEND_URL` deploy-side sign-off is recorded before PR3 merges (outside this repo, non-blocking for implementation)
+- [x] 4.1 `pnpm --filter frontend exec vitest run`: confirm 4→6 files pass; backend stays 17 files/172 tests unchanged
+  - VERDICT: PASS. Frontend 7 files / 94 tests (the 4→6 estimate was low — PR1 added a services test file beyond plan, PR3 added locale-completeness assertions). Backend 17 files / 172 tests, unchanged. Zero regressions.
+- [x] 4.2 Diff `en.json`/`es.json`: confirm key-for-key parity for every new namespace [R7]
+  - VERDICT: PASS. Every new key exists in both files. The single orphan across the whole file is `expense.splitByExact` (es-only), which predates this change and is out of scope. Register also corrected to match the app's voice — Spanish voseo, English direct (`en.json` is back to the one pre-existing "Please").
+- [x] 4.3 Confirm `FRONTEND_URL` deploy-side sign-off is recorded before PR3 merges (outside this repo, non-blocking for implementation)
+  - VERDICT: SIGNED OFF by the project owner on 2026-12-14. Vercel serves two verified production domains: `elianapp.emmesoft.com.ar` (custom) and `elianapp.vercel.app` (default alias).
+  - `FRONTEND_URL` takes ONE canonical value — the custom domain, no trailing slash — because it is interpolated as `${baseUrl}/claim/${token}` (`invite.service.js:303`) and also builds password-reset (`auth.controller.js:95`) and invite links (`invite.service.js:65`).
+  - `CORS_ORIGIN` takes BOTH, comma-separated: `allowedOrigins` is split on commas (`index.js:27`) and compared with an exact `includes(origin)` match, so each entry needs its scheme and no trailing slash or path.
