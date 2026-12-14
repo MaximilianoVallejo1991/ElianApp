@@ -19,6 +19,44 @@ async function countCurrentMembers(groupId) {
   });
 }
 
+/**
+ * Check whether a display name is already in use by another current member
+ * of ONE group. This is the product-level display-name-uniqueness rule
+ * (PR2 review addendum): two active members sharing a name are
+ * indistinguishable in the expense payer picker and balance views, so
+ * within a single group a display name MUST be unique across ALL current
+ * members — credentialed and placeholder alike — not just placeholders.
+ *
+ * Status set MUST match `countCurrentMembers` exactly (ACTIVE + PENDING):
+ * a PENDING invitee already holds a seat and will collide with the same
+ * confusion once accepted, so "counts toward the cap" and "blocks a
+ * duplicate name" stay consistent by construction.
+ *
+ * Scoped to a single `groupId` by design — this is NOT a global lookup.
+ * The SAME display name may still repeat ACROSS different groups (e.g.
+ * "Mamá" in two separate groups); that cross-group repetition is the
+ * entire reason the partial unique index exists (design.md ADR-1). This
+ * check must never regress that.
+ *
+ * @param {string} groupId
+ * @param {string} nickName
+ * @param {string} [excludeUserId] — exclude this member from the check so
+ *   renaming a member to its own current name never self-collides
+ * @returns {Promise<boolean>} true if another current member already uses this name
+ */
+async function isNicknameTakenInGroup(groupId, nickName, excludeUserId) {
+  const existing = await prisma.groupMember.findFirst({
+    where: {
+      groupId,
+      status: { in: ['ACTIVE', 'PENDING'] },
+      ...(excludeUserId ? { userId: { not: excludeUserId } } : {}),
+      user: { nickName },
+    },
+  });
+
+  return !!existing;
+}
+
 // ---------------------------------------------------------------------------
 //  Membership Service
 // ---------------------------------------------------------------------------
@@ -140,19 +178,24 @@ export async function inviteMember(groupId, target, inviterId) {
  * `countCurrentMembers` unchanged (design.md ADR-5) — they consume an
  * identical split/balance/settlement slot, so no new filter is added.
  *
- * nickName uniqueness is deliberately NOT checked here: `nickName`'s
- * unique index is partial, scoped to credentialed rows only (`email IS
- * NOT NULL`, ADR-1). Every row this function creates has `email: null`,
- * so the index can never fire for it — two placeholders may share a
- * nickName, and a placeholder may share one with a real account. (The
- * `renamePlaceholder` guard below DOES check this, for a different
- * reason — see ADR-7.)
+ * nickName uniqueness at the DATABASE level is deliberately NOT checked
+ * via the partial unique index: `nickName`'s unique index is scoped to
+ * credentialed rows only (`email IS NOT NULL`, ADR-1), and every row this
+ * function creates has `email: null`, so that index can never fire for it.
+ * That is correct and must not be re-litigated — it is what allows the
+ * SAME name to repeat across DIFFERENT groups.
+ *
+ * However, within ONE group a duplicate display name is a real usability
+ * bug (two active members both called "Carlos" are indistinguishable in
+ * the expense payer picker and balance views), so `isNicknameTakenInGroup`
+ * enforces uniqueness scoped to this single group, across ALL current
+ * members — credentialed and placeholder alike (PR2 review addendum).
  *
  * @param {string} groupId
  * @param {{ nickName: string }} data
  * @param {string} ownerId — the requesting (owner) user
  * @returns {Promise<{ userId: string, groupId: string, status: string }>}
- * @throws {AppError} NOT_FOUND | FORBIDDEN | VALIDATION_ERROR | GROUP_FULL
+ * @throws {AppError} NOT_FOUND | FORBIDDEN | VALIDATION_ERROR | GROUP_FULL | NICKNAME_EXISTS
  */
 export async function addPlaceholder(groupId, { nickName }, ownerId) {
   const group = await prisma.group.findUnique({ where: { id: groupId } });
@@ -176,6 +219,10 @@ export async function addPlaceholder(groupId, { nickName }, ownerId) {
       400,
       `Group already has ${MAX_GROUP_MEMBERS} members. Remove a member before adding new ones.`,
     );
+  }
+
+  if (await isNicknameTakenInGroup(groupId, nickName)) {
+    throw new AppError('NICKNAME_EXISTS', 400, 'A member with this name already exists in this group');
   }
 
   const membership = await prisma.$transaction(async (tx) => {
@@ -208,10 +255,13 @@ export async function addPlaceholder(groupId, { nickName }, ownerId) {
  * locked at claim (ADR-7): once a human owns the row, the owner loses
  * rename rights.
  *
- * Unlike `addPlaceholder`, the new nickName IS validated against
- * credentialed rows (same `findFirst` predicate as `register`/
- * `inviteMember`) — ADR-7 keeps a placeholder label from shadowing a real
- * account's handle when it is deliberately (re)assigned by the owner.
+ * Unlike `addPlaceholder`'s DB-level nickName index, the new nickName
+ * here IS validated — scoped to this one group, across ALL current
+ * members (credentialed and placeholder alike, PR2 review addendum via
+ * `isNicknameTakenInGroup`) — so the owner cannot deliberately reassign a
+ * placeholder's name to collide with another member already visible in
+ * the same group (ADR-7's original intent, now widened from
+ * "credentialed rows only" to match the within-group uniqueness rule).
  *
  * @param {string} groupId
  * @param {string} targetUserId — the placeholder being renamed
@@ -258,12 +308,8 @@ export async function renamePlaceholder(groupId, targetUserId, nickName, request
     throw new AppError('FORBIDDEN', 403, 'Cannot rename a member who has already claimed their account');
   }
 
-  const existingCredentialed = await prisma.user.findFirst({
-    where: { nickName, email: { not: null } },
-  });
-
-  if (existingCredentialed) {
-    throw new AppError('NICKNAME_EXISTS', 400, 'Nickname already taken');
+  if (await isNicknameTakenInGroup(groupId, nickName, targetUserId)) {
+    throw new AppError('NICKNAME_EXISTS', 400, 'A member with this name already exists in this group');
   }
 
   const updated = await prisma.user.update({

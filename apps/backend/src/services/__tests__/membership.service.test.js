@@ -133,51 +133,89 @@ describe('addPlaceholder — creates a credential-less member directly, ACTIVE i
   });
 });
 
-describe('addPlaceholder — nickName collision matrix (PR2, task 2.3/2.4)', () => {
-  // ADR-1 scopes nickName uniqueness to credentialed rows only
-  // (`@@unique([nickName], where: { email: { not: null } })`). Every row
-  // addPlaceholder creates has `email: null`, so the partial index can
-  // NEVER fire for it regardless of what nickName is chosen — there is no
-  // scenario where addPlaceholder's own insert collides with anything.
-  // design.md's test-seam row for addPlaceholder (`Must prove`, line 323)
-  // confirms this: "nickName required and non-empty" is the ONLY
-  // validation listed — no collision guard. The `findFirst` collision
-  // check referenced for PR2 belongs to `renamePlaceholder` instead, per
-  // ADR-7's guard table ("validated against credentialed rows"). These
-  // tests prove the matrix holds for CREATION with zero blocking code,
-  // consistent with ADR-1's whole premise (zero app-level validation
-  // needed — ponytail: don't write a check the DB already makes
-  // unnecessary).
-  it('allows two placeholders to share the same nickName', async () => {
+describe('addPlaceholder — within-group display-name uniqueness (PR2 review addendum)', () => {
+  // CORRECTION to the PR2 "nickName collision matrix" reasoning above: the
+  // original analysis only considered the DB-level partial unique index
+  // (`@@unique([nickName], where: { email: { not: null } })`, ADR-1), which
+  // correctly never fires for a credential-less insert. But that is a
+  // database-constraint question, not the product question: within ONE
+  // group, two active members sharing a display name are indistinguishable
+  // in the expense payer picker and balance views ("Carlos owes 500" /
+  // "Carlos owes 300" with no way to tell them apart). That is a usability
+  // rule the spec never stated, now closed here at the service layer.
+  //
+  // Status set matches `countCurrentMembers` EXACTLY (ACTIVE + PENDING) so
+  // "counts toward the cap" and "blocks a duplicate name" stay consistent —
+  // a PENDING invitee already holds a seat and will collide with the same
+  // confusion the moment they accept.
+  //
+  // Scoped to a single group: the SAME name may still repeat ACROSS
+  // different groups ("Mamá" in two separate groups) — that cross-group
+  // repetition is the entire reason ADR-1 chose a partial index over a
+  // global rename. See the dedicated cross-group test below.
+  it('rejects a duplicate name of an existing active PLACEHOLDER in the same group', async () => {
     prisma.group.findUnique.mockResolvedValue(ownedGroup());
-    prisma.groupMember.count.mockResolvedValue(1);
-    prisma.user.create.mockResolvedValue({ id: 'placeholder-2', email: null, hashedPassword: null, nickName: 'Mamá' });
-    prisma.groupMember.create.mockResolvedValue({ groupId, userId: 'placeholder-2', status: 'ACTIVE' });
+    prisma.groupMember.count.mockResolvedValue(2);
+    prisma.groupMember.findFirst.mockResolvedValue({ groupId, userId: 'placeholder-1', status: 'ACTIVE' });
 
-    const result = await addPlaceholder(groupId, { nickName: 'Mamá' }, ownerId);
-
-    expect(result).toMatchObject({ userId: 'placeholder-2', groupId, status: 'ACTIVE' });
-    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    await expect(addPlaceholder(groupId, { nickName: 'Carlos' }, ownerId)).rejects.toMatchObject({
+      code: 'NICKNAME_EXISTS',
+      status: 400,
+    });
+    expect(prisma.groupMember.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          groupId,
+          status: { in: ['ACTIVE', 'PENDING'] },
+          user: { nickName: 'Carlos' },
+        }),
+      }),
+    );
+    expect(prisma.user.create).not.toHaveBeenCalled();
   });
 
-  it('allows a placeholder to share a nickName with a real (credentialed) account', async () => {
+  it('rejects a duplicate name of an existing active CREDENTIALED member in the same group', async () => {
+    prisma.group.findUnique.mockResolvedValue(ownedGroup());
+    prisma.groupMember.count.mockResolvedValue(2);
+    prisma.groupMember.findFirst.mockResolvedValue({ groupId, userId: 'user-2', status: 'ACTIVE' });
+
+    await expect(addPlaceholder(groupId, { nickName: 'Carlos' }, ownerId)).rejects.toMatchObject({
+      code: 'NICKNAME_EXISTS',
+      status: 400,
+    });
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('succeeds for the same name reused in a DIFFERENT group (cross-group repetition preserved)', async () => {
+    const otherGroupId = 'group-2';
+    prisma.group.findUnique.mockResolvedValue({ id: otherGroupId, ownerId });
+    prisma.groupMember.count.mockResolvedValue(1);
+    prisma.groupMember.findFirst.mockResolvedValue(null);
+    prisma.user.create.mockResolvedValue({ id: 'placeholder-4', email: null, hashedPassword: null, nickName: 'Carlos' });
+    prisma.groupMember.create.mockResolvedValue({ groupId: otherGroupId, userId: 'placeholder-4', status: 'ACTIVE' });
+
+    const result = await addPlaceholder(otherGroupId, { nickName: 'Carlos' }, ownerId);
+
+    expect(result).toMatchObject({ userId: 'placeholder-4', groupId: otherGroupId, status: 'ACTIVE' });
+    expect(prisma.groupMember.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ groupId: otherGroupId }) }),
+    );
+  });
+
+  it('succeeds when the only same-named member of the group is REMOVED (not in the ACTIVE/PENDING set)', async () => {
     prisma.group.findUnique.mockResolvedValue(ownedGroup());
     prisma.groupMember.count.mockResolvedValue(1);
-    // A real account named "Carlos" already exists; addPlaceholder never
-    // looks it up, so nothing can block the placeholder's creation.
-    prisma.user.create.mockResolvedValue({ id: 'placeholder-3', email: null, hashedPassword: null, nickName: 'Carlos' });
-    prisma.groupMember.create.mockResolvedValue({ groupId, userId: 'placeholder-3', status: 'ACTIVE' });
+    // The real Prisma query filters status IN (ACTIVE, PENDING) server-side,
+    // so a REMOVED same-named member never comes back from this call even
+    // though a row with that name exists in the group's history.
+    prisma.groupMember.findFirst.mockResolvedValue(null);
+    prisma.user.create.mockResolvedValue({ id: 'placeholder-5', email: null, hashedPassword: null, nickName: 'Carlos' });
+    prisma.groupMember.create.mockResolvedValue({ groupId, userId: 'placeholder-5', status: 'ACTIVE' });
 
     const result = await addPlaceholder(groupId, { nickName: 'Carlos' }, ownerId);
 
-    expect(result).toMatchObject({ userId: 'placeholder-3', groupId, status: 'ACTIVE' });
-    expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ userId: 'placeholder-5', groupId, status: 'ACTIVE' });
   });
-
-  // "Two real accounts may not" (the third leg of the matrix) is enforced
-  // by `register`'s own `findFirst({ nickName, email: { not: null } })`
-  // guard — already proven in PR1 (task 1.11/1.12). addPlaceholder never
-  // creates a credentialed row, so this leg never applies to it.
 });
 
 describe('renamePlaceholder — owner-only rename, locked at claim (PR2, task 2.5/2.6, ADR-7)', () => {
@@ -230,26 +268,33 @@ describe('renamePlaceholder — owner-only rename, locked at claim (PR2, task 2.
     });
   });
 
-  it('rejects with NICKNAME_EXISTS when the new nickName already belongs to a credentialed account', async () => {
+  it('rejects with NICKNAME_EXISTS when the new nickName already belongs to another active member of the SAME group (PR2 review addendum — credentialed or placeholder, both block)', async () => {
     prisma.group.findUnique.mockResolvedValue(ownedGroup());
     prisma.groupMember.findUnique.mockResolvedValue({ groupId, userId: targetUserId, status: 'ACTIVE' });
     prisma.user.findUnique.mockResolvedValue(unclaimedPlaceholder());
-    prisma.user.findFirst.mockResolvedValue({ id: 'other-user', email: 'bob@example.com', nickName: 'bob' });
+    prisma.groupMember.findFirst.mockResolvedValue({ groupId, userId: 'other-user', status: 'ACTIVE' });
 
     await expect(renamePlaceholder(groupId, targetUserId, 'bob', ownerId)).rejects.toMatchObject({
       code: 'NICKNAME_EXISTS',
       status: 400,
     });
-    expect(prisma.user.findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { nickName: 'bob', email: { not: null } } }),
+    expect(prisma.groupMember.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          groupId,
+          status: { in: ['ACTIVE', 'PENDING'] },
+          userId: { not: targetUserId },
+          user: { nickName: 'bob' },
+        }),
+      }),
     );
   });
 
-  it('renames an unclaimed placeholder and may reuse a nickName another placeholder already holds', async () => {
+  it('still allows renaming a placeholder to a brand-new unused name', async () => {
     prisma.group.findUnique.mockResolvedValue(ownedGroup());
     prisma.groupMember.findUnique.mockResolvedValue({ groupId, userId: targetUserId, status: 'ACTIVE' });
     prisma.user.findUnique.mockResolvedValue(unclaimedPlaceholder());
-    prisma.user.findFirst.mockResolvedValue(null);
+    prisma.groupMember.findFirst.mockResolvedValue(null);
     prisma.user.update.mockResolvedValue({ id: targetUserId, email: null, nickName: 'Sofía' });
 
     const result = await renamePlaceholder(groupId, targetUserId, 'Sofía', ownerId);
@@ -259,6 +304,24 @@ describe('renamePlaceholder — owner-only rename, locked at claim (PR2, task 2.
       data: { nickName: 'Sofía' },
     });
     expect(result).toMatchObject({ id: targetUserId, nickName: 'Sofía' });
+  });
+
+  it('does not falsely self-collide when renaming a placeholder to the name it already has (PR2 review addendum)', async () => {
+    // The collision query MUST exclude the target member itself — otherwise
+    // a no-op rename (or the owner re-submitting the current name) would
+    // incorrectly reject with NICKNAME_EXISTS against its own row.
+    prisma.group.findUnique.mockResolvedValue(ownedGroup());
+    prisma.groupMember.findUnique.mockResolvedValue({ groupId, userId: targetUserId, status: 'ACTIVE' });
+    prisma.user.findUnique.mockResolvedValue(unclaimedPlaceholder()); // nickName: 'Carlos'
+    prisma.groupMember.findFirst.mockResolvedValue(null);
+    prisma.user.update.mockResolvedValue({ id: targetUserId, email: null, nickName: 'Carlos' });
+
+    const result = await renamePlaceholder(groupId, targetUserId, 'Carlos', ownerId);
+
+    expect(prisma.groupMember.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ userId: { not: targetUserId } }) }),
+    );
+    expect(result).toMatchObject({ id: targetUserId, nickName: 'Carlos' });
   });
 });
 

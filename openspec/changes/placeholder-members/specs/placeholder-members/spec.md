@@ -22,6 +22,34 @@ The system MUST allow only the group owner to create a placeholder member by sup
 - WHEN user submits the placeholder-creation request
 - THEN system returns HTTP 403 with `{ code: "FORBIDDEN" }`
 
+### Requirement: Placeholder Display Name Is Unique Within a Group
+
+The system MUST reject the creation of a placeholder member whose display name collides with the display name of another current member of the SAME group — regardless of whether that other member is a credentialed account or another placeholder. "Current member" means a `GroupMember` whose status is counted toward `MAX_GROUP_MEMBERS` (ACTIVE or PENDING), so this rule stays consistent with the member-cap rule and never diverges from it. The system MUST return HTTP 400 with `{ code: "NICKNAME_EXISTS" }` when this collision is detected. This uniqueness rule is scoped to ONE group only — the system MUST NOT reject the same display name when it is already in use in a DIFFERENT group; cross-group repetition of a display name (e.g. "Mamá" in two separate groups) remains explicitly allowed and MUST continue to work, since it is the entire reason the underlying `nickName` uniqueness constraint is scoped to credentialed rows rather than applied globally. The same rule applies when an owner renames an existing placeholder (see `group-membership`'s rename behavior): the new name MUST be rejected under the same within-group collision check, except that a member being renamed MUST NOT be compared against itself.
+
+#### Scenario: Owner cannot create a second placeholder with the same name already used by an active placeholder in the group
+
+- GIVEN group 1 has an ACTIVE placeholder member named "Carlos"
+- WHEN owner submits an owner-only placeholder-creation request with `{ displayName: "Carlos" }` for group 1
+- THEN system returns HTTP 400 with `{ code: "NICKNAME_EXISTS" }` and no `User` row or `GroupMember` record is created
+
+#### Scenario: Owner cannot create a placeholder with the same name already used by a credentialed member in the group
+
+- GIVEN group 1 has an ACTIVE credentialed member named "Carlos"
+- WHEN owner submits an owner-only placeholder-creation request with `{ displayName: "Carlos" }` for group 1
+- THEN system returns HTTP 400 with `{ code: "NICKNAME_EXISTS" }` and no `User` row or `GroupMember` record is created
+
+#### Scenario: The same display name is still allowed in a different group
+
+- GIVEN group 1 has an ACTIVE member named "Mamá"
+- WHEN owner of group 2 (a different group) submits an owner-only placeholder-creation request with `{ displayName: "Mamá" }` for group 2
+- THEN system creates the placeholder normally in group 2, HTTP 201, even though "Mamá" already exists in group 1
+
+#### Scenario: A removed member's former name does not block a new placeholder
+
+- GIVEN group 1 previously had a member named "Carlos" whose `GroupMember` status is now REMOVED
+- WHEN owner submits an owner-only placeholder-creation request with `{ displayName: "Carlos" }` for group 1
+- THEN system creates the placeholder normally, since a REMOVED member is not a current member for this rule
+
 ### Requirement: Issue Single-Use Claim Token for a Placeholder
 
 The system MUST allow the group owner to issue a claim token bound to exactly one specific placeholder `User`. The claim token mechanism MUST be distinct from the existing multi-use, 7-day group invite token — it MUST be single-use and MUST NOT grant access to any placeholder other than the one it was issued for.
