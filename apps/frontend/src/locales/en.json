@@ -191,7 +191,13 @@
     "failedFreeze": "Failed to update member freeze status.",
     "leaveConfirm": "Are you sure you want to leave this group? You will no longer see it in your groups list.",
     "removeConfirm": "Are you sure you want to remove this member?",
-    "removeDescription": "Removing a member does not delete their historical expenses or payments."
+    "removeDescription": "Removing a member does not delete their historical expenses or payments.",
+    "errors": {
+      "NICKNAME_EXISTS": "That name is already used by a member of this group.",
+      "GROUP_FULL": "This group has reached its 10-member limit, and a placeholder would use one of those slots.",
+      "FORBIDDEN": "Only the group owner can perform this action.",
+      "NOT_A_PLACEHOLDER": "This member already has an account and has nothing to claim."
+    }
   },
   "invite": {
     "title": "Invite members",
@@ -200,6 +206,16 @@
     "copied": "Copied!",
     "generating": "Generating invite link",
     "failed": "Failed to generate invite link."
+  },
+  "claim": {
+    "errors": {
+      "NICKNAME_EXISTS": "That name is already used in this group. Please choose another one.",
+      "GROUP_FULL": "This group is full. Please contact the group owner.",
+      "EMAIL_EXISTS": "An account with that email already exists. Please log in instead.",
+      "ALREADY_CLAIMED": "This link has already been used. Please log in.",
+      "TOKEN_EXPIRED": "This link has expired. Please ask the group owner for a new one.",
+      "INVALID_TOKEN": "This link is not valid."
+    }
   },
   "settlement": {
     "period": "Settlement Period",
@@ -284,7 +300,8 @@
     "no": "No",
     "unknown": "Unknown",
     "you": "you",
-    "notFound": "Not found"
+    "notFound": "Not found",
+    "errorUnknown": "Something went wrong. Please try again."
   },
   "footer": {
     "rights": "© {{year}} Emme Software. All rights reserved."

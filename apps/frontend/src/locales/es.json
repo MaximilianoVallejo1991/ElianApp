@@ -192,7 +192,13 @@
     "failedFreeze": "Error al actualizar estado del miembro.",
     "leaveConfirm": "¿Estás seguro de que querés salir del grupo? Ya no lo verás en tu lista.",
     "removeConfirm": "¿Estás seguro de que querés eliminar a este miembro?",
-    "removeDescription": "Eliminar a un miembro no borra sus gastos o pagos históricos."
+    "removeDescription": "Eliminar a un miembro no borra sus gastos o pagos históricos.",
+    "errors": {
+      "NICKNAME_EXISTS": "Ese nombre ya está en uso por otro miembro de este grupo.",
+      "GROUP_FULL": "Este grupo alcanzó su límite de 10 miembros, y un miembro provisional ocuparía uno de esos cupos.",
+      "FORBIDDEN": "Solo el propietario del grupo puede realizar esta acción.",
+      "NOT_A_PLACEHOLDER": "Este miembro ya tiene una cuenta y no hay nada que reclamar."
+    }
   },
   "invite": {
     "title": "Invitar miembros",
@@ -201,6 +207,16 @@
     "copied": "¡Copiado!",
     "generating": "Generando link de invitación",
     "failed": "Error al generar el link de invitación."
+  },
+  "claim": {
+    "errors": {
+      "NICKNAME_EXISTS": "Ese nombre ya está en uso en este grupo. Por favor, elija otro.",
+      "GROUP_FULL": "Este grupo está completo. Por favor, contacte al propietario del grupo.",
+      "EMAIL_EXISTS": "Ya existe una cuenta con ese correo electrónico. Por favor, inicie sesión.",
+      "ALREADY_CLAIMED": "Este enlace ya fue utilizado. Por favor, inicie sesión.",
+      "TOKEN_EXPIRED": "Este enlace expiró. Por favor, solicite uno nuevo al propietario del grupo.",
+      "INVALID_TOKEN": "Este enlace no es válido."
+    }
   },
   "settlement": {
     "period": "Período de Liquidación",
@@ -285,7 +301,8 @@
     "no": "No",
     "unknown": "Desconocido",
     "you": "vos",
-    "notFound": "No encontrado"
+    "notFound": "No encontrado",
+    "errorUnknown": "Ocurrió un error. Por favor, intente nuevamente."
   },
   "footer": {
     "rights": "© {{year}} SalvathorProyects. Todos los derechos reservados."
