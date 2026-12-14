@@ -131,6 +131,150 @@ export async function inviteMember(groupId, target, inviterId) {
 }
 
 /**
+ * Add a placeholder member — a credential-less `User` row (`email: null`,
+ * `hashedPassword: null`) directly ACTIVE in the group. Only the group
+ * owner may add a placeholder; a credential-less row can never accept an
+ * invite, so there is no PENDING step to wait in (group-membership spec).
+ *
+ * Placeholders count toward `MAX_GROUP_MEMBERS` by reusing
+ * `countCurrentMembers` unchanged (design.md ADR-5) — they consume an
+ * identical split/balance/settlement slot, so no new filter is added.
+ *
+ * nickName uniqueness is deliberately NOT checked here: `nickName`'s
+ * unique index is partial, scoped to credentialed rows only (`email IS
+ * NOT NULL`, ADR-1). Every row this function creates has `email: null`,
+ * so the index can never fire for it — two placeholders may share a
+ * nickName, and a placeholder may share one with a real account. (The
+ * `renamePlaceholder` guard below DOES check this, for a different
+ * reason — see ADR-7.)
+ *
+ * @param {string} groupId
+ * @param {{ nickName: string }} data
+ * @param {string} ownerId — the requesting (owner) user
+ * @returns {Promise<{ userId: string, groupId: string, status: string }>}
+ * @throws {AppError} NOT_FOUND | FORBIDDEN | VALIDATION_ERROR | GROUP_FULL
+ */
+export async function addPlaceholder(groupId, { nickName }, ownerId) {
+  const group = await prisma.group.findUnique({ where: { id: groupId } });
+
+  if (!group) {
+    throw new AppError('NOT_FOUND', 404, 'Group not found');
+  }
+
+  if (group.ownerId !== ownerId) {
+    throw new AppError('FORBIDDEN', 403, 'Only owner can add a placeholder member');
+  }
+
+  if (!nickName || !nickName.trim()) {
+    throw new AppError('VALIDATION_ERROR', 400, 'Nickname is required');
+  }
+
+  const currentCount = await countCurrentMembers(groupId);
+  if (currentCount >= MAX_GROUP_MEMBERS) {
+    throw new AppError(
+      'GROUP_FULL',
+      400,
+      `Group already has ${MAX_GROUP_MEMBERS} members. Remove a member before adding new ones.`,
+    );
+  }
+
+  const membership = await prisma.$transaction(async (tx) => {
+    const placeholder = await tx.user.create({
+      data: { nickName, email: null, hashedPassword: null },
+    });
+
+    return tx.groupMember.create({
+      data: {
+        groupId,
+        userId: placeholder.id,
+        status: 'ACTIVE',
+        joinedAt: new Date(),
+      },
+    });
+  });
+
+  return {
+    userId: membership.userId,
+    groupId: membership.groupId,
+    status: membership.status,
+  };
+}
+
+/**
+ * Rename a placeholder member's display name. Only the group owner may
+ * rename, only within THAT group (`targetUserId` is untrusted URL input —
+ * the membership lookup IS the authorization boundary, design.md Open
+ * Question 3), and only while the row is still uncredentialed. Rename is
+ * locked at claim (ADR-7): once a human owns the row, the owner loses
+ * rename rights.
+ *
+ * Unlike `addPlaceholder`, the new nickName IS validated against
+ * credentialed rows (same `findFirst` predicate as `register`/
+ * `inviteMember`) — ADR-7 keeps a placeholder label from shadowing a real
+ * account's handle when it is deliberately (re)assigned by the owner.
+ *
+ * @param {string} groupId
+ * @param {string} targetUserId — the placeholder being renamed
+ * @param {string} nickName — new display name
+ * @param {string} requesterId — must be the group owner
+ * @returns {Promise<{ id: string, email: string|null, nickName: string }>}
+ * @throws {AppError} NOT_FOUND | FORBIDDEN | VALIDATION_ERROR | NICKNAME_EXISTS
+ */
+export async function renamePlaceholder(groupId, targetUserId, nickName, requesterId) {
+  const group = await prisma.group.findUnique({ where: { id: groupId } });
+
+  if (!group) {
+    throw new AppError('NOT_FOUND', 404, 'Group not found');
+  }
+
+  if (group.ownerId !== requesterId) {
+    throw new AppError('FORBIDDEN', 403, 'Only owner can rename a placeholder member');
+  }
+
+  if (!nickName || !nickName.trim()) {
+    throw new AppError('VALIDATION_ERROR', 400, 'Nickname is required');
+  }
+
+  // Authorization boundary: targetUserId is untrusted URL input. Without
+  // scoping the lookup to THIS group, an owner could rename any
+  // placeholder in the database.
+  const membership = await prisma.groupMember.findUnique({
+    where: { groupId_userId: { groupId, userId: targetUserId } },
+  });
+
+  if (!membership) {
+    throw new AppError('NOT_FOUND', 404, 'Member not found in group');
+  }
+
+  const targetUser = await prisma.user.findUnique({ where: { id: targetUserId } });
+
+  if (!targetUser) {
+    throw new AppError('NOT_FOUND', 404, 'Member not found');
+  }
+
+  // The identity line (ADR-7): once a row has an email or a password,
+  // the human owns their own name and the owner loses rename rights.
+  if (targetUser.email || targetUser.hashedPassword) {
+    throw new AppError('FORBIDDEN', 403, 'Cannot rename a member who has already claimed their account');
+  }
+
+  const existingCredentialed = await prisma.user.findFirst({
+    where: { nickName, email: { not: null } },
+  });
+
+  if (existingCredentialed) {
+    throw new AppError('NICKNAME_EXISTS', 400, 'Nickname already taken');
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: targetUserId },
+    data: { nickName },
+  });
+
+  return { id: updated.id, email: updated.email, nickName: updated.nickName };
+}
+
+/**
  * Accept a pending invitation. Sets status to ACTIVE and records joinedAt.
  *
  * @param {string} groupId
