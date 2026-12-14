@@ -231,6 +231,26 @@
     "reissueWarning": "Esto invalida de inmediato el link de arriba."
   },
   "claim": {
+    "greeting": "{{nickName}}, te agregaron a {{groupName}}",
+    "explainAction": "Al completar este formulario, vinculás tu email y contraseña a esta cuenta para poder iniciar sesión cuando quieras.",
+    "historyPreserved": "Tu historial en este grupo se mantiene igual.",
+    "fields": {
+      "nickNameLabel": "Nombre de usuario",
+      "nickNamePlaceholder": "Distinto al nombre que usás en el grupo — letras, números y guion bajo",
+      "emailLabel": "Email",
+      "emailPlaceholder": "vos@ejemplo.com",
+      "passwordLabel": "Contraseña",
+      "passwordPlaceholder": "Al menos 6 caracteres"
+    },
+    "submit": "Reclamar tu cuenta",
+    "submitting": "Reclamando tu cuenta…",
+    "sessionNotice": "Estás conectado como {{email}}. Si completás este formulario, vas a cerrar esa sesión.",
+    "validation": {
+      "nickNameLength": "El nombre de usuario debe tener entre 3 y 30 caracteres.",
+      "nickNameFormat": "El nombre de usuario solo puede tener letras, números y guion bajo.",
+      "emailInvalid": "Ingresá un email válido.",
+      "passwordLength": "La contraseña debe tener al menos 6 caracteres."
+    },
     "errors": {
       "NICKNAME_EXISTS": "Ese nombre ya está en uso en este grupo. Elegí otro.",
       "GROUP_FULL": "Este grupo está completo. Escribile al propietario del grupo.",

@@ -230,6 +230,26 @@
     "reissueWarning": "This will immediately invalidate the link above."
   },
   "claim": {
+    "greeting": "{{nickName}}, you were added to {{groupName}}",
+    "explainAction": "Completing this form attaches your email and password to this account so you can sign in anytime.",
+    "historyPreserved": "Your history in this group stays exactly as it is.",
+    "fields": {
+      "nickNameLabel": "Username",
+      "nickNamePlaceholder": "Different from your group name — letters, numbers, underscores",
+      "emailLabel": "Email",
+      "emailPlaceholder": "you@example.com",
+      "passwordLabel": "Password",
+      "passwordPlaceholder": "At least 6 characters"
+    },
+    "submit": "Claim your account",
+    "submitting": "Claiming your account…",
+    "sessionNotice": "You're currently signed in as {{email}}. Completing this form will sign you out of that account.",
+    "validation": {
+      "nickNameLength": "Username must be between 3 and 30 characters.",
+      "nickNameFormat": "Username can only contain letters, numbers, and underscores.",
+      "emailInvalid": "Enter a valid email address.",
+      "passwordLength": "Password must be at least 6 characters."
+    },
     "errors": {
       "NICKNAME_EXISTS": "That name is already used in this group. Choose another one.",
       "GROUP_FULL": "This group is full. Ask the group owner to free up a slot.",
