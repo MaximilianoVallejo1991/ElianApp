@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../middleware/auth.middleware.js';
 import { validate } from '../middleware/validate.middleware.js';
-import { inviteSchema } from '../schemas/group.schemas.js';
+import { inviteSchema, addPlaceholderSchema, renamePlaceholderSchema } from '../schemas/group.schemas.js';
 import * as membershipController from '../controllers/membership.controller.js';
 
 // ---------------------------------------------------------------------------
@@ -29,6 +29,14 @@ router.post('/accept', membershipController.accept);
 // POST /groups/:groupId/reject
 // User rejects their own pending invitation. Deletes membership record.
 router.post('/reject', membershipController.reject);
+
+// POST /groups/:groupId/members/placeholder
+// Owner creates a credential-less placeholder member. Membership is ACTIVE immediately.
+router.post('/members/placeholder', validate(addPlaceholderSchema), membershipController.addPlaceholder);
+
+// PATCH /groups/:groupId/members/:userId/name
+// Owner renames an uncredentialed placeholder member. Locked once claimed.
+router.patch('/members/:userId/name', validate(renamePlaceholderSchema), membershipController.renamePlaceholder);
 
 // DELETE /groups/:groupId/members/:userId
 // Owner removes a member (soft-delete: status → REMOVED).

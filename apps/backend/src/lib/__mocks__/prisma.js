@@ -36,7 +36,10 @@ import { vi } from 'vitest';
  * nickName lookup (ADR-1) in `auth.service.js`/`membership.service.js`;
  * `create`/`update`/`updateMany`/`count` are reused by the later
  * placeholder/claim PRs of the same change without touching this file
- * again.
+ * again. `groupMember.findFirst` was added in the PR2 review addendum of
+ * `placeholder-members` for the within-group display-name-uniqueness guard
+ * (`addPlaceholder`/`renamePlaceholder` now join through `user.nickName`
+ * scoped to one `groupId`, instead of the global `user.findFirst` check).
  */
 const prisma = {
   user: {
@@ -53,6 +56,7 @@ const prisma = {
   },
   groupMember: {
     findUnique: vi.fn(),
+    findFirst: vi.fn(),
     findMany: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),

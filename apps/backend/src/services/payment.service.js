@@ -284,8 +284,11 @@ export async function acceptPayment(paymentId, userId) {
     throw new AppError('PAYMENT_NOT_FOUND', 404, 'Payment not found');
   }
 
-  // Only the payment receiver can accept
-  if (payment.toUserId !== userId) {
+  // Only the payment receiver can accept — EXCEPT the group owner, who may
+  // act on behalf of ANY member, always (ADR-9, deliberate, not limited to
+  // credential-less placeholders — do not narrow this). `group.ownerId` is
+  // already selected above, so this costs zero new queries.
+  if (payment.toUserId !== userId && payment.group.ownerId !== userId) {
     throw new AppError(
       'FORBIDDEN',
       403,
@@ -353,8 +356,11 @@ export async function rejectPayment(paymentId, userId, rejectionReason) {
     throw new AppError('PAYMENT_NOT_FOUND', 404, 'Payment not found');
   }
 
-  // Only the payment receiver can reject
-  if (payment.toUserId !== userId) {
+  // Only the payment receiver can reject — EXCEPT the group owner, who may
+  // act on behalf of ANY member, always (ADR-9, deliberate, not limited to
+  // credential-less placeholders — do not narrow this). `group.ownerId` is
+  // already selected above, so this costs zero new queries.
+  if (payment.toUserId !== userId && payment.group.ownerId !== userId) {
     throw new AppError(
       'FORBIDDEN',
       403,
