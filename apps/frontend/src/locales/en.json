@@ -191,7 +191,24 @@
     "failedFreeze": "Failed to update member freeze status.",
     "leaveConfirm": "Are you sure you want to leave this group? You will no longer see it in your groups list.",
     "removeConfirm": "Are you sure you want to remove this member?",
-    "removeDescription": "Removing a member does not delete their historical expenses or payments."
+    "removeDescription": "Removing a member does not delete their historical expenses or payments.",
+    "addPlaceholder": "Add placeholder member",
+    "addPlaceholderDescription": "Add someone who doesn't have an account yet. You can send them a claim link later.",
+    "addPlaceholderPlaceholder": "Member name",
+    "addingPlaceholder": "Adding…",
+    "placeholder": "Placeholder",
+    "placeholderHint": "No account yet — generate a claim link below.",
+    "rename": "Rename",
+    "renameTitle": "Rename this placeholder member",
+    "renaming": "Renaming…",
+    "generateClaimLink": "Generate claim link",
+    "generateClaimLinkTitle": "Generate a one-time claim link",
+    "errors": {
+      "NICKNAME_EXISTS": "That name is already used by a member of this group.",
+      "GROUP_FULL": "This group has reached its 10-member limit, and a placeholder would use one of those slots.",
+      "FORBIDDEN": "Only the group owner can perform this action.",
+      "NOT_A_PLACEHOLDER": "This member already has an account and has nothing to claim."
+    }
   },
   "invite": {
     "title": "Invite members",
@@ -200,6 +217,47 @@
     "copied": "Copied!",
     "generating": "Generating invite link",
     "failed": "Failed to generate invite link."
+  },
+  "claimLinkModal": {
+    "title": "Claim link",
+    "description": "This link lets {{name}} set up their own login for this group. It only works once.",
+    "invalidateWarning": "Issuing a new link invalidates any link issued before it.",
+    "issue": "Issue link",
+    "issuing": "Issuing claim link…",
+    "copyLink": "Copy link",
+    "copied": "Copied!",
+    "reissue": "Issue new link",
+    "reissueWarning": "This will immediately invalidate the link above."
+  },
+  "claim": {
+    "greeting": "{{nickName}}, you were added to {{groupName}}",
+    "explainAction": "Completing this form attaches your email and password to this account so you can sign in anytime.",
+    "historyPreserved": "Your history in this group stays exactly as it is.",
+    "fields": {
+      "nickNameLabel": "Username",
+      "nickNamePlaceholder": "Different from your group name — letters, numbers, underscores",
+      "emailLabel": "Email",
+      "emailPlaceholder": "you@example.com",
+      "passwordLabel": "Password",
+      "passwordPlaceholder": "At least 6 characters"
+    },
+    "submit": "Claim your account",
+    "submitting": "Claiming your account…",
+    "sessionNotice": "You're currently signed in as {{email}}. Completing this form will sign you out of that account.",
+    "validation": {
+      "nickNameLength": "Username must be between 3 and 30 characters.",
+      "nickNameFormat": "Username can only contain letters, numbers, and underscores.",
+      "emailInvalid": "Enter a valid email address.",
+      "passwordLength": "Password must be at least 6 characters."
+    },
+    "errors": {
+      "NICKNAME_EXISTS": "That name is already used in this group. Choose another one.",
+      "GROUP_FULL": "This group is full. Ask the group owner to free up a slot.",
+      "EMAIL_EXISTS": "An account with that email already exists. Log in with it instead.",
+      "ALREADY_CLAIMED": "This link has already been used. Log in with your account.",
+      "TOKEN_EXPIRED": "This link has expired. Ask the group owner for a new one.",
+      "INVALID_TOKEN": "This link is not valid."
+    }
   },
   "settlement": {
     "period": "Settlement Period",
@@ -284,7 +342,8 @@
     "no": "No",
     "unknown": "Unknown",
     "you": "you",
-    "notFound": "Not found"
+    "notFound": "Not found",
+    "errorUnknown": "Something went wrong. Try again."
   },
   "footer": {
     "rights": "© {{year}} Emme Software. All rights reserved."
