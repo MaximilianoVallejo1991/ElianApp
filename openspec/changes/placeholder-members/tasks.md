@@ -59,16 +59,17 @@ Chain strategy: feature-branch-chain
 
 ## Phase 2 (PR2) — Placeholder creation, rename, removal
 
-- [ ] 2.1 [RED] add to `membership.service.test.js`: `addPlaceholder(groupId, { nickName }, ownerId)` — 403 non-owner; creates `User{email:null, hashedPassword:null}`; membership `ACTIVE` immediately; `GROUP_FULL` 400 at 10; rejects empty `nickName`.
-- [ ] 2.2 [GREEN] `membership.service.js`: implement `addPlaceholder` (reuse `countCurrentMembers`, ADR-5; `$transaction` user.create+groupMember.create).
-- [ ] 2.3 [RED] add: nickName collision matrix — two placeholders may share; placeholder may share with a real account; two real accounts may not.
-- [ ] 2.4 [GREEN] `addPlaceholder` nickName validation via the same `findFirst({nickName, email:{not:null}})` predicate.
-- [ ] 2.5 [RED] add: `renamePlaceholder(groupId, targetUserId, nickName, requesterId)` — owner-only; 404 wrong-group `targetUserId`; `FORBIDDEN` once claimed.
-- [ ] 2.6 [GREEN] implement `renamePlaceholder` per ADR-7 guards.
-- [ ] 2.7 [RED] add: `removeMember` on a placeholder — `REMOVED`, `User` row/history untouched; assert `Group.ownerId` never resolves to a placeholder (owner-never-placeholder invariant).
-- [ ] 2.8 Confirm 2.7 passes with zero code change (`removeMember` reused verbatim, ADR-6) — test-only task.
-- [ ] 2.9 `membership.controller.js` + `membership.routes.js`: add owner-protected `POST /groups/:groupId/members/placeholder` and `PATCH /groups/:groupId/members/:userId/name`.
-- [ ] 2.10 `src/schemas/group.schemas.js`: `addPlaceholderSchema`/`renamePlaceholderSchema` (`{ nickName: non-empty string }`); wire via `validate()`.
+- [x] 2.1 [RED] add to `membership.service.test.js`: `addPlaceholder(groupId, { nickName }, ownerId)` — 403 non-owner; creates `User{email:null, hashedPassword:null}`; membership `ACTIVE` immediately; `GROUP_FULL` 400 at 10; rejects empty `nickName`.
+- [x] 2.2 [GREEN] `membership.service.js`: implement `addPlaceholder` (reuse `countCurrentMembers`, ADR-5; `$transaction` user.create+groupMember.create).
+- [x] 2.3 [RED→confirmed-GREEN] add: nickName collision matrix — two placeholders may share; placeholder may share with a real account; two real accounts may not.
+  - VERDICT: the third leg ("two real accounts may not") never applies to `addPlaceholder` — it only ever creates `email: null` rows, which the partial unique index (ADR-1) never governs. design.md's own test-seam row for `addPlaceholder` (line 323, "Must prove") lists only "nickName required and non-empty" — no collision guard. So 2.3's tests pass immediately against 2.2's implementation with ZERO additional validation code (mirrors task 2.8's "confirm passes with zero code change" pattern). The `findFirst({nickName, email:{not:null}})` collision check referenced for PR2 was implemented on `renamePlaceholder` instead (task 2.6), per ADR-7's guard table ("validated against credentialed rows") — that function DOES need it, since the owner can deliberately reassign a name to collide with a real account's handle. See `membership.service.test.js`'s "nickName collision matrix" describe block for the full reasoning.
+- [x] 2.4 [GREEN] `addPlaceholder` nickName validation — see 2.3 verdict: no `findFirst` call added to `addPlaceholder` (deliberately), only the non-empty guard from 2.2.
+- [x] 2.5 [RED] add: `renamePlaceholder(groupId, targetUserId, nickName, requesterId)` — owner-only; 404 wrong-group `targetUserId`; `FORBIDDEN` once claimed.
+- [x] 2.6 [GREEN] implement `renamePlaceholder` per ADR-7 guards (owner-only, group-scoped 404, claimed-row FORBIDDEN, non-empty nickName, `NICKNAME_EXISTS` against credentialed rows).
+- [x] 2.7 [RED] add: `removeMember` on a placeholder — `REMOVED`, `User` row/history untouched; assert `Group.ownerId` never resolves to a placeholder (owner-never-placeholder invariant).
+- [x] 2.8 Confirm 2.7 passes with zero code change (`removeMember` reused verbatim, ADR-6) — test-only task. CONFIRMED.
+- [x] 2.9 `membership.controller.js` + `membership.routes.js`: add owner-protected `POST /groups/:groupId/members/placeholder` and `PATCH /groups/:groupId/members/:userId/name`.
+- [x] 2.10 `src/schemas/group.schemas.js`: `addPlaceholderSchema`/`renamePlaceholderSchema` (`{ nickName: non-empty string }`); wire via `validate()`.
 
 ## Phase 3 (PR3) — Claim issue + consume
 
