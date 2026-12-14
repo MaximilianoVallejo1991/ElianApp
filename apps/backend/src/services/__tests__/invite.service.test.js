@@ -86,9 +86,27 @@ describe('generateClaimLink', () => {
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
+  it('rejects NOT_A_PLACEHOLDER when the target already has credentials (already claimed)', async () => {
+    prisma.group.findUnique.mockResolvedValue(ownedGroup());
+    prisma.groupMember.findUnique.mockResolvedValue(placeholderMembership());
+    prisma.user.findUnique.mockResolvedValue({
+      id: placeholderId,
+      email: 'already-claimed@example.com',
+      hashedPassword: 'hashed-value',
+      nickName: 'Carlos',
+    });
+
+    await expect(generateClaimLink(groupId, placeholderId, ownerId)).rejects.toMatchObject({
+      code: 'NOT_A_PLACEHOLDER',
+      status: 400,
+    });
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('stores sha256(rawToken) on the User row, returns the raw token exactly once, and sets claimExpires to +24h', async () => {
     prisma.group.findUnique.mockResolvedValue(ownedGroup());
     prisma.groupMember.findUnique.mockResolvedValue(placeholderMembership());
+    prisma.user.findUnique.mockResolvedValue(unclaimedPlaceholder());
     prisma.user.update.mockResolvedValue({});
 
     const before = Date.now();

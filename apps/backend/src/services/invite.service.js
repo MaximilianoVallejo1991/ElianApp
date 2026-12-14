@@ -274,6 +274,20 @@ export async function generateClaimLink(groupId, targetUserId, requesterId) {
     throw new AppError('NOT_FOUND', 404, 'Member not found in group');
   }
 
+  // The identity line (same guard `renamePlaceholder` already has,
+  // membership.service.js): once a row has an email or a password, it is
+  // a real, credentialed account — not an unclaimed placeholder — and
+  // must not get a claimToken/claimExpires written onto it.
+  const targetUser = await prisma.user.findUnique({ where: { id: targetUserId } });
+
+  if (targetUser.email || targetUser.hashedPassword) {
+    throw new AppError(
+      'NOT_A_PLACEHOLDER',
+      400,
+      'This member already has an account and does not need to be claimed',
+    );
+  }
+
   const rawToken = crypto.randomBytes(32).toString('hex');
   const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex');
   const expiresAt = new Date(Date.now() + CLAIM_EXPIRY_MS);
