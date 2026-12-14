@@ -90,6 +90,19 @@ export default function ClaimPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-background px-4">
         <div className="w-full max-w-md space-y-6 text-center">
+          {/* Language switcher — a dead token is still a page the visitor must be
+              able to read. Without this, someone whose browser resolved the wrong
+              locale has no way to understand why their link failed. */}
+          <div className="flex justify-end">
+            <LanguageSwitcher />
+          </div>
+
+          {/* Wordmark — without it a bare error box reads as a broken site rather
+              than as ElianApp telling them the link expired. */}
+          <h1 className="font-heading text-[clamp(2rem,6vw,3rem)] font-black leading-none tracking-[-0.05em] text-primary">
+            ElianApp
+          </h1>
+
           <div
             className="rounded-lg border border-error/30 bg-error/5 px-4 py-3 text-sm text-error"
             role="alert"
