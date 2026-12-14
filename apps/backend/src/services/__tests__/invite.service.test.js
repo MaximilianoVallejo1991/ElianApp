@@ -350,12 +350,20 @@ describe('consumeClaimToken', () => {
     });
     prisma.$transaction.mockImplementation(async (cb) => cb(prisma));
     prisma.groupMember.count.mockResolvedValue(10); // group is full
+    // `assertAtomicTransition` runs FIRST in the transaction (Fix: ordering
+    // invariant, utils/transitions.js) — it must succeed here so the cap
+    // re-check that follows is what actually produces GROUP_FULL. In a real
+    // Postgres transaction the whole thing rolls back together; this mock
+    // cannot model that, so the meaningful assertion below is that the
+    // REMOVED-reactivation write never runs, not that the guard's write was
+    // skipped.
+    prisma.user.updateMany.mockResolvedValue({ count: 1 });
 
     await expect(consumeClaimToken('raw-token', validCredentials)).rejects.toMatchObject({
       code: 'GROUP_FULL',
       status: 400,
     });
-    expect(prisma.user.updateMany).not.toHaveBeenCalled();
+    expect(prisma.groupMember.update).not.toHaveBeenCalled();
   });
 
   it('REMOVED placeholder reactivates and claims successfully when the group has room', async () => {

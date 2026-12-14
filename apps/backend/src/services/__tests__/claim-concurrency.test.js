@@ -126,7 +126,7 @@ describe('consumeClaimToken — concurrency guard (single-use)', () => {
     expect(prisma.user.update).not.toHaveBeenCalled();
   });
 
-  it('runs the guard as the first statement of the transaction, before the follow-up read', async () => {
+  it('runs the guard before the post-write follow-up read (no group membership, REMOVED-branch ordering is NOT exercised here — see the dedicated test below)', async () => {
     prisma.user.findUnique.mockImplementation(async ({ where }) => {
       if ('claimToken' in where) return pendingPlaceholder();
       if ('email' in where) return null;
@@ -147,5 +147,38 @@ describe('consumeClaimToken — concurrency guard (single-use)', () => {
     const calls = prisma.user.findUnique.mock.invocationCallOrder;
     const followUpReadOrder = calls[calls.length - 1];
     expect(updateManyOrder).toBeLessThan(followUpReadOrder);
+  });
+
+  it('runs assertAtomicTransition as the FIRST statement of the transaction, before the REMOVED-reactivation count/update (utils/transitions.js invariant)', async () => {
+    const removedGroupId = 'group-9';
+    prisma.user.findUnique.mockImplementation(async ({ where }) => {
+      if ('claimToken' in where) return pendingPlaceholder();
+      if ('email' in where) return null;
+      return claimedUser();
+    });
+    prisma.user.findFirst.mockResolvedValue(null);
+    // A REMOVED membership present is the ONLY path where the ordering
+    // invariant can be violated — the prior test above skips this branch
+    // entirely by returning `null` here. `groupMember.findFirst` backs TWO
+    // different reads here (the within-group nickname pre-check, keyed by
+    // `where.groupId`, and consumeClaimToken's own membership lookup, keyed
+    // by `where.userId` only), so route by shape like invite.service.test.js
+    // does.
+    prisma.groupMember.findFirst.mockImplementation(async ({ where }) => {
+      if (where.groupId) return null; // no in-group nickname collision
+      return { groupId: removedGroupId, userId: placeholderId, status: 'REMOVED' };
+    });
+    prisma.groupMember.count.mockResolvedValue(1); // room available
+    prisma.groupMember.update.mockResolvedValue({});
+    prisma.user.updateMany.mockResolvedValue({ count: 1 });
+
+    await consumeClaimToken(rawToken, credentials);
+
+    const updateManyOrder = prisma.user.updateMany.mock.invocationCallOrder[0];
+    const countOrder = prisma.groupMember.count.mock.invocationCallOrder[0];
+    const memberUpdateOrder = prisma.groupMember.update.mock.invocationCallOrder[0];
+
+    expect(updateManyOrder).toBeLessThan(countOrder);
+    expect(updateManyOrder).toBeLessThan(memberUpdateOrder);
   });
 });

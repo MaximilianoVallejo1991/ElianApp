@@ -419,6 +419,24 @@ export async function consumeClaimToken(token, { email, password, nickName }) {
   const hashed = await hashPassword(password);
 
   const claimed = await prisma.$transaction(async (tx) => {
+    // `assertAtomicTransition` MUST be the FIRST statement of its
+    // transaction (utils/transitions.js) — the single-use guard must win
+    // before any other write is attempted. The REMOVED-reactivation block
+    // below runs AFTER it; both still commit together in the same
+    // transaction, so the final committed state is unchanged.
+    await assertAtomicTransition(tx.user, {
+      where: { id: user.id, claimToken: hashedToken, email: null },
+      data: {
+        email,
+        nickName,
+        hashedPassword: hashed,
+        claimToken: null,
+        claimExpires: null,
+      },
+      errorCode: 'ALREADY_CLAIMED',
+      errorMessage: 'This claim link has already been used',
+    });
+
     // ADR-5 consequence: skip the cap re-check for an ACTIVE member; apply
     // it only when reactivating a REMOVED one.
     if (membership && membership.status === 'REMOVED') {
@@ -437,22 +455,6 @@ export async function consumeClaimToken(token, { email, password, nickName }) {
         data: { status: 'ACTIVE', joinedAt: new Date() },
       });
     }
-
-    // Single-use atomicity: re-assert claimToken + email:null inside the
-    // write. A second concurrent claim on the same token writes 0 rows and
-    // loses with a clean 409 — same primitive `acceptPayment` uses.
-    await assertAtomicTransition(tx.user, {
-      where: { id: user.id, claimToken: hashedToken, email: null },
-      data: {
-        email,
-        nickName,
-        hashedPassword: hashed,
-        claimToken: null,
-        claimExpires: null,
-      },
-      errorCode: 'ALREADY_CLAIMED',
-      errorMessage: 'This claim link has already been used',
-    });
 
     return tx.user.findUnique({
       where: { id: user.id },
