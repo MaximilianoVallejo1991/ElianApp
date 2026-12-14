@@ -210,11 +210,11 @@
   },
   "claim": {
     "errors": {
-      "NICKNAME_EXISTS": "Ese nombre ya está en uso en este grupo. Por favor, elija otro.",
-      "GROUP_FULL": "Este grupo está completo. Por favor, contacte al propietario del grupo.",
-      "EMAIL_EXISTS": "Ya existe una cuenta con ese correo electrónico. Por favor, inicie sesión.",
-      "ALREADY_CLAIMED": "Este enlace ya fue utilizado. Por favor, inicie sesión.",
-      "TOKEN_EXPIRED": "Este enlace expiró. Por favor, solicite uno nuevo al propietario del grupo.",
+      "NICKNAME_EXISTS": "Ese nombre ya está en uso en este grupo. Elegí otro.",
+      "GROUP_FULL": "Este grupo está completo. Escribile al propietario del grupo.",
+      "EMAIL_EXISTS": "Ya existe una cuenta con ese correo electrónico. Iniciá sesión con esa cuenta.",
+      "ALREADY_CLAIMED": "Este enlace ya fue utilizado. Iniciá sesión con tu cuenta.",
+      "TOKEN_EXPIRED": "Este enlace expiró. Pedile uno nuevo al propietario del grupo.",
       "INVALID_TOKEN": "Este enlace no es válido."
     }
   },

@@ -209,11 +209,11 @@
   },
   "claim": {
     "errors": {
-      "NICKNAME_EXISTS": "That name is already used in this group. Please choose another one.",
-      "GROUP_FULL": "This group is full. Please contact the group owner.",
-      "EMAIL_EXISTS": "An account with that email already exists. Please log in instead.",
-      "ALREADY_CLAIMED": "This link has already been used. Please log in.",
-      "TOKEN_EXPIRED": "This link has expired. Please ask the group owner for a new one.",
+      "NICKNAME_EXISTS": "That name is already used in this group. Choose another one.",
+      "GROUP_FULL": "This group is full. Ask the group owner to free up a slot.",
+      "EMAIL_EXISTS": "An account with that email already exists. Log in with it instead.",
+      "ALREADY_CLAIMED": "This link has already been used. Log in with your account.",
+      "TOKEN_EXPIRED": "This link has expired. Ask the group owner for a new one.",
       "INVALID_TOKEN": "This link is not valid."
     }
   },
@@ -301,7 +301,7 @@
     "unknown": "Unknown",
     "you": "you",
     "notFound": "Not found",
-    "errorUnknown": "Something went wrong. Please try again."
+    "errorUnknown": "Something went wrong. Try again."
   },
   "footer": {
     "rights": "© {{year}} Emme Software. All rights reserved."
