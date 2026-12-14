@@ -65,3 +65,25 @@ export const resetPasswordSchema = z.object({
     .string()
     .min(6, 'Password must be at least 6 characters'),
 });
+
+/**
+ * POST /claims/:token
+ *
+ * Required fields: email, password, nickName — ALL required (design.md
+ * ADR-4): claiming moves the row INTO the credentialed-only nickName
+ * unique set, so an unvalidated carry-over nickName could raise a raw
+ * P2002 mid-claim. nickName follows the SAME rules as `registerSchema`.
+ */
+export const consumeClaimSchema = z.object({
+  email: z
+    .string()
+    .email('Invalid email address'),
+  password: z
+    .string()
+    .min(6, 'Password must be at least 6 characters'),
+  nickName: z
+    .string()
+    .min(3, 'Nickname must be at least 3 characters')
+    .max(30, 'Nickname must be at most 30 characters')
+    .regex(/^[a-zA-Z0-9_]+$/, 'Nickname can only contain letters, numbers, and underscores'),
+});

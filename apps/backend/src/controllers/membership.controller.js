@@ -53,6 +53,40 @@ export async function reject(req, res) {
 }
 
 /**
+ * POST /groups/:groupId/members/placeholder  (PROTECTED, owner only)
+ *
+ * Owner creates a credential-less placeholder member by name alone.
+ * Membership is ACTIVE immediately — a placeholder can never accept an
+ * invite.
+ */
+export async function addPlaceholder(req, res) {
+  const { groupId } = req.params;
+  const membership = await membershipService.addPlaceholder(
+    groupId,
+    req.body, // { nickName } — already validated by Zod
+    req.user.userId,
+  );
+  res.status(201).json(membership);
+}
+
+/**
+ * PATCH /groups/:groupId/members/:userId/name  (PROTECTED, owner only)
+ *
+ * Owner renames an uncredentialed placeholder member. Locked once the
+ * placeholder has been claimed.
+ */
+export async function renamePlaceholder(req, res) {
+  const { groupId, userId: targetUserId } = req.params;
+  const user = await membershipService.renamePlaceholder(
+    groupId,
+    targetUserId,
+    req.body.nickName, // already validated by Zod
+    req.user.userId,
+  );
+  res.status(200).json(user);
+}
+
+/**
  * DELETE /groups/:groupId/members/:userId  (PROTECTED, owner only)
  *
  * Owner removes a specific member. Soft-deletes by setting status to REMOVED.

@@ -74,7 +74,7 @@ That is one rule in the strictest sense available — not "one rule with a coale
 | Cost | Detail | Mitigation |
 |---|---|---|
 | `findUnique({ where: { nickName } })` stops being a valid key | 2 sites: `auth.service.js:39`, `membership.service.js:71` | → `findFirst({ where: { nickName, email: { not: null } } })`. This is *more* correct: inviting by nickName must never resolve a stranger's placeholder. Follows `period.service.js:18`. |
-| Preview-feature dependency | `partialIndexes` is preview — but already load-bearing at `:96` | If the generator rejects `@@unique(..., where:)` on a nullable column, hand-write `CREATE UNIQUE INDEX "User_nickName_credentialed_key" ON "User"("nickName") WHERE "email" IS NOT NULL;` in the migration. Prisma migrations are plain SQL. |
+| Preview-feature dependency | `partialIndexes` is preview — but already load-bearing at `:96` | If the generator rejects `@@unique(..., where:)` on a nullable column, hand-write `CREATE UNIQUE INDEX "User_nickName_key" ON "User"("nickName") WHERE "email" IS NOT NULL;` in the migration. Prisma migrations are plain SQL. |
 | Claim moves a row **into** the unique set | A placeholder "Mamá" claiming while an account "Mamá" exists → P2002 mid-claim | Claim **requires** a `nickName`, validated against credentialed rows first, returning `NICKNAME_EXISTS` exactly as `register` does (`auth.service.js:39-42`). See **ADR-4**. |
 | Dropping the full index is one-way while placeholders exist | Same operational constraint as `hashedPassword NOT NULL` | **Unified rollback rule** — see Migration. D adds no *new* class of hazard. |
 | `nickName` now means two things | "handle" for accounts, "label" for placeholders | Accepted. It is already the field the entire app treats as "the name to show". |
@@ -169,7 +169,7 @@ POST /claims/:token                              ──► invite.consumeClaimTo
 POST /payments/:id/accept|reject            ──► payment.accept/rejectPayment    [receiver OR group owner]
 ```
 
-Route shape mirrors `invite.routes.js` exactly: owner-protected issue under `/groups/:groupId/...`, public validate + consume under a top-level mount.
+Route shape deliberately does NOT mirror `invite.routes.js`. That file exports ONE router mounted at two prefixes, which makes the owner-protected route reachable with an undefined `:groupId` (an unhandled 500) and duplicates the public token routes under `/groups/:groupId`, where the `GET` is dead code and the `POST`'s auth requirement depends on sibling routers' mount order. Export TWO routers instead, each mounted exactly once: `groupClaimRoutes` (owner-protected issue, under `/groups/:groupId`) and `tokenClaimRoutes` (public validate + consume, under `/claims`).
 
 ### Data flow — create, claim, read
 
@@ -284,11 +284,11 @@ ALTER TABLE "User" ADD COLUMN "claimToken" TEXT, ADD COLUMN "claimExpires" TIMES
 CREATE UNIQUE INDEX "User_claimToken_key" ON "User"("claimToken");
 
 DROP INDEX "User_nickName_key";
-CREATE UNIQUE INDEX "User_nickName_credentialed_key"
+CREATE UNIQUE INDEX "User_nickName_key"
   ON "User"("nickName") WHERE "email" IS NOT NULL;
 ```
 
-Forward-safe on existing data: every current row has both an email and a password, so the new partial index admits exactly the rows the old one did. **Zero-risk forward.**
+Forward-safe on existing data: every current row has both an email and a password, so the new partial index admits exactly the rows the old one did. **Zero-risk forward, for data integrity.** This does not scope out availability: `DROP INDEX` plus a non-`CONCURRENTLY` `CREATE UNIQUE INDEX` inside one transaction takes a brief write-blocking lock on `User` while the index rebuilds — accepted as negligible at this table's current size. This migration also carries non-index DDL (`DROP INDEX`, `ADD COLUMN`, `ALTER COLUMN ... DROP NOT NULL`) that is better kept atomic; using `CONCURRENTLY` would mean isolating the index creation into its own migration file, splitting one logical schema change into two. That split was not done here.
 
 **Rollback — one unified rule:**
 
