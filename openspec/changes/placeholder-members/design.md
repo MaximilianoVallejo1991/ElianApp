@@ -169,7 +169,7 @@ POST /claims/:token                              ──► invite.consumeClaimTo
 POST /payments/:id/accept|reject            ──► payment.accept/rejectPayment    [receiver OR group owner]
 ```
 
-Route shape mirrors `invite.routes.js` exactly: owner-protected issue under `/groups/:groupId/...`, public validate + consume under a top-level mount.
+Route shape deliberately does NOT mirror `invite.routes.js`. That file exports ONE router mounted at two prefixes, which makes the owner-protected route reachable with an undefined `:groupId` (an unhandled 500) and duplicates the public token routes under `/groups/:groupId`, where the `GET` is dead code and the `POST`'s auth requirement depends on sibling routers' mount order. Export TWO routers instead, each mounted exactly once: `groupClaimRoutes` (owner-protected issue, under `/groups/:groupId`) and `tokenClaimRoutes` (public validate + consume, under `/claims`).
 
 ### Data flow — create, claim, read
 

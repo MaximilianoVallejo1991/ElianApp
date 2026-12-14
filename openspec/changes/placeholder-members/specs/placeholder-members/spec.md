@@ -66,11 +66,22 @@ The system MUST reject the creation of a placeholder member whose display name c
 
 The system MUST allow the group owner to issue a claim token bound to exactly one specific placeholder `User`. The claim token mechanism MUST be distinct from the existing multi-use, 7-day group invite token — it MUST be single-use and MUST NOT grant access to any placeholder other than the one it was issued for.
 
+The system MUST reject issuing a claim token for a member who already holds credentials. A member with an
+`email` or a password hash has an account already and has nothing to claim, so the system MUST return HTTP 400
+with `{ code: "NOT_A_PLACEHOLDER" }` at issue time rather than minting a token that could only ever fail at
+claim time.
+
 #### Scenario: Owner issues a claim token for a placeholder
 
 - GIVEN placeholder user "Carlos" exists in group 1 and is unclaimed
 - WHEN owner requests a claim token for Carlos
 - THEN system issues a token bound only to Carlos's `User.id`
+
+#### Scenario: Owner cannot issue a claim token for an already-credentialed member
+
+- GIVEN group 1 has member "Sofía" who holds a real account (email and password set)
+- WHEN owner requests a claim token for Sofía
+- THEN system returns HTTP 400 with `{ code: "NOT_A_PLACEHOLDER" }` and no claim token is written to her row
 
 ### Requirement: Claim Sets Claimer-Chosen Credentials on the Same User Row
 
