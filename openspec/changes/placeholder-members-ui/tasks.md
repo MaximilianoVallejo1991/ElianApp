@@ -51,15 +51,29 @@ Tracker stays draft/no-merge until PR3 is reviewed; only the tracker merges to m
 
 ## Phase 3: Public Claim Page (PR3, base: PR2 branch)
 
-- [ ] 3.1 `App.jsx`: add `<Route path="/claim/:token" element={<ClaimPage/>}/>` above the `*` catch-all, beside `/login`,`/register`, outside `ProtectedRoute` [R4][D7]
-- [ ] 3.2 New `pages/ClaimPage.jsx` step 0: spinner → `claimService.validate(token)`; on `INVALID_TOKEN`/`TOKEN_EXPIRED`/`ALREADY_CLAIMED` render terminal message, **no form** [R4][D6]
-- [ ] 3.3 `ClaimPage.jsx` steps 1-4: wordmark + `LanguageSwitcher`, "{{nickName}}, you were added to {{groupName}}", what-this-does/history-preserved copy, form (nickName pre-filled editable → email → password), per design §6 order [R4][D6]
-- [ ] 3.4 `ClaimPage.jsx`: client-side `validateClaimForm()` gate before submit (prevents opaque `VALIDATION_ERROR` reaching the user); on submit call `claimService.consume`, then `navigate('/groups/'+groupId,{replace:true})` [R4][discovered constraint][D4]
-- [ ] 3.5 `ClaimPage.jsx`: "Sign in" link visible before submit (step 6); session notice gated on `!isLoading && user` warning that completing signs them out [D6]
-- [ ] 3.6 Wire `EMAIL_EXISTS`/`ALREADY_CLAIMED`/`TOKEN_EXPIRED`/`INVALID_TOKEN`/`GROUP_FULL`/`VALIDATION_ERROR` via `resolveErrorKey(code,'claim')` [R5]
-- [ ] 3.7 `locales/{en,es}.json`: add `claim.*` (greeting, explain, historyPreserved, fields, submit, signInPrompt, sessionNotice, `errors.{6 codes}`) + `common.errorUnknown` [R7][D3]
-- [ ] 3.8 Extend 1.1's `errorKeys` test (or add a locale-completeness test) asserting every `claim.*` key exists in both `en.json`/`es.json` [R7]
-- [ ] 3.9 **MERGE GATE — manual walkthrough, real logged-out browser, mobile viewport.** Steps: (a) open a valid unused link, complete the form, confirm landing authenticated on `/groups/:id`; (b) open an expired or already-used token, confirm its specific message renders with no form. Record both outcomes verbatim in the `sdd-verify` report — not a commit message [R8]
+- [x] 3.1 `App.jsx`: add `<Route path="/claim/:token" element={<ClaimPage/>}/>` above the `*` catch-all, beside `/login`,`/register`, outside `ProtectedRoute` [R4][D7]
+- [x] 3.2 New `pages/ClaimPage.jsx` step 0: spinner → `claimService.validate(token)`; on `INVALID_TOKEN`/`TOKEN_EXPIRED`/`ALREADY_CLAIMED` render terminal message, **no form** [R4][D6]
+- [x] 3.3 `ClaimPage.jsx` steps 1-4: wordmark + `LanguageSwitcher`, "{{nickName}}, you were added to {{groupName}}", what-this-does/history-preserved copy, form (nickName → email → password), per design §6 order. **Deviation**: nickName starts **empty**, not pre-filled, and carries no adjacent explanatory paragraph — explicit apply-time user decision overriding design.md §6/this file's original "pre-filled editable" wording (recorded in apply-progress) [R4][D6]
+- [x] 3.4 `ClaimPage.jsx`: client-side `validateClaimForm()` gate before submit (prevents opaque `VALIDATION_ERROR` reaching the user); on submit call `claimService.consume`, then `navigate('/groups/'+groupId,{replace:true})` [R4][discovered constraint][D4]
+- [x] 3.5 `ClaimPage.jsx`: "Sign in" link visible before submit (step 6, rendered unconditionally in the form state, i.e. before `EMAIL_EXISTS` can occur); session notice gated on `!isLoading && user` warning that completing signs them out [D6]
+- [x] 3.6 Wire `EMAIL_EXISTS`/`ALREADY_CLAIMED`/`TOKEN_EXPIRED`/`INVALID_TOKEN`/`GROUP_FULL`/`VALIDATION_ERROR` via `resolveErrorKey(code,'claim')` [R5]
+- [x] 3.7 `locales/{en,es}.json`: added `claim.*` (greeting, explainAction, historyPreserved, `fields.*`, submit, submitting, sessionNotice, `validation.*`, `errors.{6 codes}` — the error codes already existed from PR1). Reused existing `auth.haveAccount`/`auth.signIn` for the sign-in footer instead of new `signInPrompt`/`signInLink` keys (DRY — same English/Spanish wording was already correct) [R7][D3]
+- [x] 3.8 Extended 1.1's `errorKeys.test.js` with a `claim.validation.* locale completeness` block asserting all 4 keys exist in both `en.json`/`es.json` — RED confirmed (4 failures) before adding the locale keys, GREEN confirmed after [R7]
+- [ ] 3.9 **MERGE GATE — NOT DONE. Requires a human in a real, logged-out browser on a mobile viewport. Must be performed before this PR merges.**
+
+  **Success path:**
+  1. As the group owner, issue a claim link for an unclaimed placeholder member (`ClaimLinkModal`) and copy it.
+  2. Open a fresh private/incognito window (no cookies) — or a different device — and paste the link to load `/claim/:token`.
+  3. Confirm: a spinner shows briefly, then the page renders the `ElianApp` wordmark, the language switcher, the greeting naming the placeholder's current name and the group, the two explanatory sentences, and a form with Username / Email / Password fields plus a "Sign in" link already visible.
+  4. Fill in a username (letters/numbers/underscore, 3-30 chars), a new email not already registered, and a password of 6+ characters. Submit.
+  5. Confirm the browser navigates to `/groups/:id` for the correct group, and the page renders as an authenticated member with no login prompt and no redirect to `/login`.
+  6. Confirm the previously-placeholder member's row in the owner's member panel no longer shows the "Placeholder" badge/hint.
+
+  **Error path (pick one):**
+  1. Re-open the same claim link used above (now `ALREADY_CLAIMED`) — or, with a 24h+ old token if available, `TOKEN_EXPIRED` — in a fresh logged-out window.
+  2. Confirm the page shows **only** the terminal error message (matching the specific code's copy) and a "Sign in" link — **no spinner-then-form, no credential fields at all**, and no wordmark/language switcher (design §6 places the terminal branch before step 1 — flag to the reviewer if this reads as broken rather than intentional on a real phone screen).
+
+  Record both outcomes verbatim (pass/fail + what was observed) in the `sdd-verify` report. **Do not mark this task `[x]` until a human has performed it and that record exists.**
 
 ## Phase 4: Final Verification
 
