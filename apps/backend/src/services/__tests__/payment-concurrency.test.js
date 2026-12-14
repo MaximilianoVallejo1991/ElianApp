@@ -198,3 +198,77 @@ describe('rejectPayment — concurrency guard', () => {
     expect(prisma.payment.update).not.toHaveBeenCalled();
   });
 });
+
+describe('acceptPayment/rejectPayment — owner bypass introduces no new race (ADR-9)', () => {
+  // ADR-9 adds a group-owner bypass to the FORBIDDEN check only. The
+  // atomic guard below it (`assertAtomicTransition` re-asserting PENDING
+  // inside the write) is unchanged and untouched by this change — these
+  // tests confirm that a concurrent accept from the owner and from the
+  // receiver still yields exactly one ACCEPTED and one NOT_PENDING 409,
+  // same as the pre-ADR-9 receiver-vs-receiver race above.
+  const ownerId = 'user-1'; // matches pendingPayment()'s group.ownerId
+
+  it('double-fire owner-accept + receiver-accept: exactly one ACCEPTED, one NOT_PENDING 409', async () => {
+    const wait = createBarrier(2);
+
+    let callCount = 0;
+    prisma.payment.findUnique.mockImplementation(async () => {
+      callCount += 1;
+      if (callCount <= 2) {
+        await wait();
+        return pendingPayment();
+      }
+      return acceptedResult();
+    });
+
+    prisma.payment.updateMany
+      .mockResolvedValueOnce({ count: 1 }) // winner
+      .mockResolvedValue({ count: 0 }); // loser
+
+    const results = await Promise.allSettled([
+      acceptPayment(paymentId, ownerId),
+      acceptPayment(paymentId, receiverId),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toBeInstanceOf(AppError);
+    expect(rejected[0].reason).toMatchObject({ code: 'NOT_PENDING', status: 409 });
+    expect(fulfilled[0].value).toMatchObject({ status: 'ACCEPTED' });
+  });
+
+  it('double-fire owner-reject + receiver-reject: exactly one REJECTED, one NOT_PENDING 409', async () => {
+    const wait = createBarrier(2);
+
+    let callCount = 0;
+    prisma.payment.findUnique.mockImplementation(async () => {
+      callCount += 1;
+      if (callCount <= 2) {
+        await wait();
+        return pendingPayment();
+      }
+      return rejectedResult();
+    });
+
+    prisma.payment.updateMany
+      .mockResolvedValueOnce({ count: 1 }) // winner
+      .mockResolvedValue({ count: 0 }); // loser
+
+    const results = await Promise.allSettled([
+      rejectPayment(paymentId, ownerId, 'owner says no'),
+      rejectPayment(paymentId, receiverId, 'receiver says no'),
+    ]);
+
+    const fulfilled = results.filter((r) => r.status === 'fulfilled');
+    const rejected = results.filter((r) => r.status === 'rejected');
+
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toBeInstanceOf(AppError);
+    expect(rejected[0].reason).toMatchObject({ code: 'NOT_PENDING', status: 409 });
+    expect(fulfilled[0].value).toMatchObject({ status: 'REJECTED' });
+  });
+});

@@ -119,7 +119,9 @@ Chain strategy: feature-branch-chain
 
 ## Phase 4 (PR4) — Payment owner bypass (independent of 1-3)
 
-- [ ] 4.1 [RED] extend `payment-concurrency.test.js` (or new `payment.service.test.js`): owner accepts on behalf of a credentialed member AND a placeholder; non-owner/non-receiver still 403; concurrent accept still one `ACCEPTED`+one `NOT_PENDING` 409.
-- [ ] 4.2 [GREEN] `payment.service.js:288`: `if (payment.toUserId !== userId && payment.group.ownerId !== userId)`.
-- [ ] 4.3 [RED] same three cases for `rejectPayment`.
-- [ ] 4.4 [GREEN] `payment.service.js:357`: identical bypass condition (ADR-9 — zero new queries, `group.ownerId` already selected).
+- [x] 4.1 [RED] extend `payment-concurrency.test.js` (or new `payment.service.test.js`): owner accepts on behalf of a credentialed member AND a placeholder; non-owner/non-receiver still 403; concurrent accept still one `ACCEPTED`+one `NOT_PENDING` 409.
+  - New `src/services/__tests__/payment.service.test.js` covers the owner-bypass credentialed/placeholder/still-403 cases for both `acceptPayment` and `rejectPayment`. Extended `payment-concurrency.test.js` with a new describe block (`owner bypass introduces no new race (ADR-9)`) mirroring the existing receiver-vs-receiver race test, with one caller as the owner.
+- [x] 4.2 [GREEN] `payment.service.js:288`: `if (payment.toUserId !== userId && payment.group.ownerId !== userId)`.
+- [x] 4.3 [RED] same three cases for `rejectPayment`.
+- [x] 4.4 [GREEN] `payment.service.js:357`: identical bypass condition (ADR-9 — zero new queries, `group.ownerId` already selected).
+  - Both conditionals carry a code comment pointing at ADR-9 and stating the bypass is deliberate and not limited to placeholders, so it is not "fixed" later. Backend: 15 test files / 163 tests passing (was 14/155), +8 tests, zero regressions. Frontend: 4 files / 52 tests, unchanged.
