@@ -264,6 +264,16 @@ export default function GroupDetailPage() {
     loadGroup();
   };
 
+  const handleAddPlaceholder = async (nickName) => {
+    await membershipService.addPlaceholder(id, nickName);
+    loadGroup();
+  };
+
+  const handleRenamePlaceholder = async (userId, nickName) => {
+    await membershipService.renamePlaceholder(id, userId, nickName);
+    loadGroup();
+  };
+
   // ---- Leave group handlers ----
 
   const handleLeaveGroup = async () => {
@@ -1426,6 +1436,8 @@ export default function GroupDetailPage() {
           onRemoveMember={handleRemoveMember}
           onFreezeMember={handleFreezeMember}
           onUnfreezeMember={handleUnfreezeMember}
+          onAddPlaceholder={handleAddPlaceholder}
+          onRenamePlaceholder={handleRenamePlaceholder}
           onClose={() => setShowMemberManagement(false)}
         />
       )}
