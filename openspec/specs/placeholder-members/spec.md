@@ -80,15 +80,45 @@ The system MUST reject issuing a claim token for a member who already holds cred
 - WHEN owner requests a claim token for Sofía
 - THEN system returns HTTP 400 with `{ code: "NOT_A_PLACEHOLDER" }` and no claim token is written to her row
 
+### Requirement: Validating a Claim Token Returns the Target Group's Context
+
+The system MUST allow any caller — no authentication required — to validate a claim token and receive enough information to render which group the claimer is being asked to join. A claim link is typically opened by someone with no session, relayed over a channel like WhatsApp, who otherwise has no way to tell which group the link is for. Validation MUST return the placeholder's `userId` and `nickName`, PLUS the `groupId` and `groupName` of the group the placeholder belongs to, resolved through the placeholder's own `GroupMember` record — the SAME resolution the claim-consumption flow uses below, so the two never disagree on which group a placeholder belongs to. This mirrors the already-established pattern of exposing group identity to an unauthenticated token holder (see the `user-auth` invite-token validation requirement, which already returns `{ groupId, groupName, currency }`).
+
+#### Scenario: Validating a claim token returns the placeholder's group
+
+- GIVEN placeholder "Carlos" (unclaimed) belongs to group 1, named "Roommates"
+- WHEN a caller with no session validates Carlos's claim token
+- THEN system returns `{ userId, nickName: "Carlos", groupId: <group 1 id>, groupName: "Roommates" }`
+
+#### Scenario: Unknown or expired token is rejected at validation time
+
+- GIVEN no valid, unused claim token matches the submitted value, or the matching token has expired
+- WHEN a caller validates that value
+- THEN system rejects the request and exposes no group or placeholder information
+
 ### Requirement: Claim Sets Claimer-Chosen Credentials on the Same User Row
 
 The system MUST allow the holder of a valid, unused claim token to set an `email`, `password`, AND `nickName` of their own choosing — all three are REQUIRED on the claim request, since claiming moves the row into the credentialed-only `nickName` uniqueness set (see "Placeholder Display Name Is Unique Within a Group" above) and an unvalidated carry-over `nickName` could otherwise raise a raw uniqueness-constraint error mid-claim. The system MUST write these credentials onto the SAME existing `User` row the token is bound to — it MUST NOT create a new `User` row. The group owner MUST NOT see, set, or pre-fill the claimed credentials at any point. All data previously linked to that `User.id` — expenses paid, expense splits, payments, and expense items — MUST remain attached and unchanged after a successful claim. The system MUST reject the claim with `{ code: "EMAIL_EXISTS" }` before writing anything if the submitted email already belongs to another `User` row.
+
+On a successful claim, the system MUST authenticate the claimer immediately — issuing the same session cookie `POST /auth/register` sets on a new registration — rather than leaving them to submit a login separately. The claimer just created credentials of their own choosing; requiring a second round trip through `POST /auth/login` reads as the claim having failed. The system MUST NOT issue this session on any claim failure path (expired token, already claimed, `EMAIL_EXISTS`, `NICKNAME_EXISTS`, `GROUP_FULL`) — a failed claim MUST NOT hand out a session.
 
 #### Scenario: Successful claim preserves prior history
 
 - GIVEN placeholder "Carlos" (`User.id = 7`) has existing expense splits and payments recorded under `userId = 7`
 - WHEN the claimer submits a valid unused claim token with `{ email: "carlos@example.com", password: "ChosenPass1", nickName: "carlos_real" }`
 - THEN `User.id = 7` gains the submitted email, hashed password, and nickName, and all prior expense splits, payments, and expense items remain linked to `userId = 7` unchanged
+
+#### Scenario: A successful claim authenticates the claimer immediately
+
+- GIVEN placeholder "Carlos" has a valid, unused claim token
+- WHEN the claimer submits that token with `{ email: "carlos@example.com", password: "ChosenPass1", nickName: "carlos_real" }`
+- THEN system sets the same session cookie `POST /auth/register` sets, and the claimer is authenticated without a separate `POST /auth/login` call
+
+#### Scenario: A failed claim never issues a session
+
+- GIVEN a claim request would fail with any claim error code (expired token, already claimed, `EMAIL_EXISTS`, `NICKNAME_EXISTS`, or `GROUP_FULL`)
+- WHEN the claimer submits that request
+- THEN system returns the corresponding error and sets no session cookie
 
 #### Scenario: Claimed user can now log in
 
