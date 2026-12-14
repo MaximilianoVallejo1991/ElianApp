@@ -207,6 +207,17 @@
     "generating": "Generating invite link",
     "failed": "Failed to generate invite link."
   },
+  "claimLinkModal": {
+    "title": "Claim link",
+    "description": "This link lets {{name}} set up their own login for this group. It only works once.",
+    "invalidateWarning": "Issuing a new link invalidates any link issued before it.",
+    "issue": "Issue link",
+    "issuing": "Issuing claim link…",
+    "copyLink": "Copy link",
+    "copied": "Copied!",
+    "reissue": "Issue new link",
+    "reissueWarning": "This will immediately invalidate the link above."
+  },
   "claim": {
     "errors": {
       "NICKNAME_EXISTS": "That name is already used in this group. Choose another one.",

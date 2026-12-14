@@ -208,6 +208,17 @@
     "generating": "Generando link de invitación",
     "failed": "Error al generar el link de invitación."
   },
+  "claimLinkModal": {
+    "title": "Link para reclamar",
+    "description": "Este link le permite a {{name}} crear su propio acceso a este grupo. Funciona una sola vez.",
+    "invalidateWarning": "Generar un nuevo link invalida cualquier link generado antes.",
+    "issue": "Generar link",
+    "issuing": "Generando link para reclamar…",
+    "copyLink": "Copiar link",
+    "copied": "¡Copiado!",
+    "reissue": "Generar nuevo link",
+    "reissueWarning": "Esto invalida de inmediato el link de arriba."
+  },
   "claim": {
     "errors": {
       "NICKNAME_EXISTS": "Ese nombre ya está en uso en este grupo. Elegí otro.",
