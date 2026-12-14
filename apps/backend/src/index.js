@@ -11,7 +11,7 @@ import membershipRoutes from './routes/membership.routes.js';
 import expenseRoutes from './routes/expense.routes.js';
 import paymentRoutes from './routes/payment.routes.js';
 import inviteRoutes from './routes/invite.routes.js';
-import claimRoutes from './routes/claim.routes.js';
+import { groupClaimRoutes, tokenClaimRoutes } from './routes/claim.routes.js';
 import closureRoutes from './routes/closure.routes.js';
 import periodRoutes from './routes/period.routes.js';
 import { cleanupExpiredInviteTokens } from './services/invite.service.js';
@@ -53,7 +53,7 @@ app.use('/groups', groupRoutes);
 
 // Mount specific paths BEFORE generic /groups/:groupId to avoid route capture
 app.use('/invites', inviteRoutes);
-app.use('/claims', claimRoutes);
+app.use('/claims', tokenClaimRoutes);
 
 // Generic group sub-routes (order matters — more specific paths first)
 app.use('/groups/:groupId', membershipRoutes);
@@ -62,7 +62,7 @@ app.use('/groups/:groupId', paymentRoutes);
 app.use('/groups/:groupId', closureRoutes);
 app.use('/groups/:groupId', periodRoutes);
 app.use('/groups/:groupId', inviteRoutes);
-app.use('/groups/:groupId', claimRoutes);
+app.use('/groups/:groupId', groupClaimRoutes);
 
 // --- Error handler (MUST be last) --------------------------------------------
 app.use(errorHandler);
