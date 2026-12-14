@@ -352,12 +352,18 @@ export async function validateClaimToken(token) {
  *
  * Validates BOTH nickName collision doors BEFORE any write:
  *  1. GLOBAL, against the partial unique index's own set (credentialed
- *     rows only) — claiming is what makes this row enter that set.
+ *     rows only) — claiming is what makes this row enter that set. Backed
+ *     by the DB's own partial unique index as a backstop.
  *  2. WITHIN-GROUP (PR2 review addendum, `isNicknameTakenInGroup`) — the
  *     claimer must not take a name already held by another active member
  *     of their own group. The claimer's own id is passed as
  *     `excludeUserId` so the placeholder never self-collides with the
- *     name it currently holds.
+ *     name it currently holds. Unlike door 1, there is NO DB constraint
+ *     backing this one (no compound unique index on `(groupId,
+ *     nickName)`), so it is re-checked a SECOND time with `tx` inside the
+ *     transaction, immediately before the atomic write — narrowing, but
+ *     not closing, the race window between two concurrent claims in the
+ *     same group choosing the same name.
  *
  * Member cap (design.md ADR-5 consequence): SKIPPED for an ACTIVE member
  * (it already holds its seat — re-checking would wrongly reject the
@@ -419,7 +425,22 @@ export async function consumeClaimToken(token, { email, password, nickName }) {
   const hashed = await hashPassword(password);
 
   const claimed = await prisma.$transaction(async (tx) => {
-    // `assertAtomicTransition` MUST be the FIRST statement of its
+    // Re-check door 2 (within-group nickname) with `tx` immediately before
+    // the atomic write. This is a plain read — unlike the write ordering
+    // `assertAtomicTransition` MUST be first for (utils/transitions.js;
+    // no WRITE may precede it), a `SELECT` takes no row lock under READ
+    // COMMITTED, so it does not affect lock ordering and is safe to run
+    // first here. It narrows the race window between the pre-check above
+    // and this write, but does NOT close it: unlike the email and global
+    // nickName doors, there is no DB constraint (no compound unique index
+    // on `(groupId, nickName)`) backing this rule, so two concurrent
+    // claims choosing the same in-group name can still both pass this
+    // re-check and both commit. Documented limitation, not solved here.
+    if (membership && (await isNicknameTakenInGroup(membership.groupId, nickName, user.id, tx))) {
+      throw new AppError('NICKNAME_EXISTS', 400, 'A member with this name already exists in this group');
+    }
+
+    // `assertAtomicTransition` MUST be the FIRST WRITE statement of its
     // transaction (utils/transitions.js) — the single-use guard must win
     // before any other write is attempted. The REMOVED-reactivation block
     // below runs AFTER it; both still commit together in the same

@@ -42,6 +42,10 @@ async function countCurrentMembers(groupId) {
  * @param {string} nickName
  * @param {string} [excludeUserId] — exclude this member from the check so
  *   renaming a member to its own current name never self-collides
+ * @param {object} [client] — Prisma client to query with; defaults to the
+ *   module-level `prisma`. Pass a `tx` to re-check inside a transaction
+ *   (see `consumeClaimToken`, invite.service.js) — backwards-compatible
+ *   extension, existing call sites below are unaffected.
  * @returns {Promise<boolean>} true if another current member already uses this name
  *
  * Exported (PR3, placeholder-members) so `invite.service.js`'s
@@ -51,8 +55,8 @@ async function countCurrentMembers(groupId) {
  * claimer's own id is passed as `excludeUserId` there too, for the same
  * self-exclusion reason.
  */
-export async function isNicknameTakenInGroup(groupId, nickName, excludeUserId) {
-  const existing = await prisma.groupMember.findFirst({
+export async function isNicknameTakenInGroup(groupId, nickName, excludeUserId, client = prisma) {
+  const existing = await client.groupMember.findFirst({
     where: {
       groupId,
       status: { in: ['ACTIVE', 'PENDING'] },

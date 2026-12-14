@@ -290,6 +290,38 @@ describe('consumeClaimToken', () => {
     expect(result).toMatchObject({ id: placeholderId });
   });
 
+  it('re-checks the within-group nickname inside the transaction (with tx), immediately before the atomic write, narrowing but not closing the race window', async () => {
+    prisma.user.findUnique.mockImplementation(async ({ where }) => {
+      if ('claimToken' in where) return unclaimedPlaceholder();
+      if ('email' in where) return null;
+      return { id: placeholderId, email: validCredentials.email, nickName: validCredentials.nickName };
+    });
+    prisma.user.findFirst.mockResolvedValue(null); // no global credentialed collision
+    // `groupMember.findFirst` backs the within-group nickname check — it
+    // must run TWICE: once before the transaction (the pre-check) and once
+    // again inside it (the re-check), both finding no collision.
+    prisma.groupMember.findFirst.mockImplementation(async ({ where }) => {
+      if (where.groupId) return null;
+      return placeholderMembership(); // consumeClaimToken's own membership lookup
+    });
+    prisma.$transaction.mockImplementation(async (cb) => cb(prisma));
+    prisma.user.updateMany.mockResolvedValue({ count: 1 });
+
+    const result = await consumeClaimToken('raw-token', validCredentials);
+
+    expect(result).toMatchObject({ id: placeholderId });
+
+    const inGroupCalls = prisma.groupMember.findFirst.mock.calls
+      .map((args, i) => ({ args, order: prisma.groupMember.findFirst.mock.invocationCallOrder[i] }))
+      .filter(({ args: [arg] }) => arg.where.groupId);
+
+    expect(inGroupCalls).toHaveLength(2);
+
+    const inTransactionRecheckOrder = inGroupCalls[1].order;
+    const updateManyOrder = prisma.user.updateMany.mock.invocationCallOrder[0];
+    expect(inTransactionRecheckOrder).toBeLessThan(updateManyOrder);
+  });
+
   it('happy path: sets credentials on the SAME User.id and clears the token', async () => {
     prisma.user.findUnique.mockImplementation(async ({ where }) => {
       if ('claimToken' in where) return unclaimedPlaceholder();
