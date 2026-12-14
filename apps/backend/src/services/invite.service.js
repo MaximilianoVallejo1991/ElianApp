@@ -313,11 +313,19 @@ export async function generateClaimLink(groupId, targetUserId, requesterId) {
  * Validate a claim token (public — no auth required).
  *
  * Hashes the submitted raw token, looks up the bound `User` row, and
- * checks expiry. Returns the bound placeholder's info for the claim page
- * to display.
+ * checks expiry. Also resolves the placeholder's group so an
+ * unauthenticated claim page (opened from a link relayed over
+ * WhatsApp/email, with no session) can tell the claimer WHICH group they
+ * are being asked to join — mirrors `validateInviteToken`'s
+ * `{ groupId, groupName }` shape above, an already-accepted pattern for
+ * exposing a group name to a token holder. Resolution goes through the
+ * placeholder's own `GroupMember` row with the SAME lookup
+ * `consumeClaimToken` uses (`groupMember.findFirst({ where: { userId } })`)
+ * so the two functions always agree on which group a placeholder belongs
+ * to.
  *
  * @param {string} token — the raw token from the claim link
- * @returns {Promise<{ userId: string, nickName: string }>}
+ * @returns {Promise<{ userId: string, nickName: string, groupId: string|null, groupName: string|null }>}
  * @throws {AppError} INVALID_TOKEN | TOKEN_EXPIRED
  */
 export async function validateClaimToken(token) {
@@ -333,9 +341,14 @@ export async function validateClaimToken(token) {
     throw new AppError('TOKEN_EXPIRED', 410, 'This claim link has expired');
   }
 
+  const membership = await prisma.groupMember.findFirst({ where: { userId: user.id } });
+  const group = membership ? await prisma.group.findUnique({ where: { id: membership.groupId } }) : null;
+
   return {
     userId: user.id,
     nickName: user.nickName,
+    groupId: group ? group.id : null,
+    groupName: group ? group.name : null,
   };
 }
 

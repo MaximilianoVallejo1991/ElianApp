@@ -1,4 +1,5 @@
 import * as inviteService from '../services/invite.service.js';
+import { setAuthCookie } from '../utils/auth-cookie.js';
 
 // ---------------------------------------------------------------------------
 //  Invite Controller
@@ -77,10 +78,17 @@ export async function validateClaim(req, res) {
  * POST /claims/:token  (PUBLIC, single-use)
  *
  * Consumes a claim token: sets the claimer-chosen email/password/nickName
- * on the SAME existing User row the token is bound to.
+ * on the SAME existing User row the token is bound to. On success, logs
+ * the claimer in with the same session cookie `register`/`login` use
+ * (auth.controller.js) — otherwise the claimer submits their own
+ * credentials and lands still logged out, which reads as failure. Any
+ * rejection from `consumeClaimToken` (expired, already claimed,
+ * EMAIL_EXISTS, NICKNAME_EXISTS, GROUP_FULL) propagates before this line
+ * runs, so a failed claim never sets a cookie.
  */
 export async function consumeClaim(req, res) {
   const { token } = req.params;
   const result = await inviteService.consumeClaimToken(token, req.body);
+  setAuthCookie(res, result);
   res.status(200).json(result);
 }
