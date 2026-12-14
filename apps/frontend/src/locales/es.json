@@ -193,6 +193,17 @@
     "leaveConfirm": "¿Estás seguro de que querés salir del grupo? Ya no lo verás en tu lista.",
     "removeConfirm": "¿Estás seguro de que querés eliminar a este miembro?",
     "removeDescription": "Eliminar a un miembro no borra sus gastos o pagos históricos.",
+    "addPlaceholder": "Agregar miembro provisional",
+    "addPlaceholderDescription": "Agregá a alguien que todavía no tiene cuenta. Más tarde podés enviarle un link para que la reclame.",
+    "addPlaceholderPlaceholder": "Nombre del miembro",
+    "addingPlaceholder": "Agregando…",
+    "placeholder": "Provisional",
+    "placeholderHint": "Todavía no tiene cuenta — generá un link para reclamarla más abajo.",
+    "rename": "Renombrar",
+    "renameTitle": "Renombrar este miembro provisional",
+    "renaming": "Renombrando…",
+    "generateClaimLink": "Generar link para reclamar",
+    "generateClaimLinkTitle": "Generar un link único para reclamar la cuenta",
     "errors": {
       "NICKNAME_EXISTS": "Ese nombre ya está en uso por otro miembro de este grupo.",
       "GROUP_FULL": "Este grupo alcanzó su límite de 10 miembros, y un miembro provisional ocuparía uno de esos cupos.",
@@ -208,7 +219,38 @@
     "generating": "Generando link de invitación",
     "failed": "Error al generar el link de invitación."
   },
+  "claimLinkModal": {
+    "title": "Link para reclamar",
+    "description": "Este link le permite a {{name}} crear su propio acceso a este grupo. Funciona una sola vez.",
+    "invalidateWarning": "Generar un nuevo link invalida cualquier link generado antes.",
+    "issue": "Generar link",
+    "issuing": "Generando link para reclamar…",
+    "copyLink": "Copiar link",
+    "copied": "¡Copiado!",
+    "reissue": "Generar nuevo link",
+    "reissueWarning": "Esto invalida de inmediato el link de arriba."
+  },
   "claim": {
+    "greeting": "{{nickName}}, te agregaron a {{groupName}}",
+    "explainAction": "Al completar este formulario, vinculás tu email y contraseña a esta cuenta para poder iniciar sesión cuando quieras.",
+    "historyPreserved": "Tu historial en este grupo se mantiene igual.",
+    "fields": {
+      "nickNameLabel": "Nombre de usuario",
+      "nickNamePlaceholder": "Distinto al nombre que usás en el grupo — letras, números y guion bajo",
+      "emailLabel": "Email",
+      "emailPlaceholder": "vos@ejemplo.com",
+      "passwordLabel": "Contraseña",
+      "passwordPlaceholder": "Al menos 6 caracteres"
+    },
+    "submit": "Reclamar tu cuenta",
+    "submitting": "Reclamando tu cuenta…",
+    "sessionNotice": "Estás conectado como {{email}}. Si completás este formulario, vas a cerrar esa sesión.",
+    "validation": {
+      "nickNameLength": "El nombre de usuario debe tener entre 3 y 30 caracteres.",
+      "nickNameFormat": "El nombre de usuario solo puede tener letras, números y guion bajo.",
+      "emailInvalid": "Ingresá un email válido.",
+      "passwordLength": "La contraseña debe tener al menos 6 caracteres."
+    },
     "errors": {
       "NICKNAME_EXISTS": "Ese nombre ya está en uso en este grupo. Elegí otro.",
       "GROUP_FULL": "Este grupo está completo. Escribile al propietario del grupo.",

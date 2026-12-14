@@ -88,3 +88,22 @@ describe('resolveErrorKey', () => {
     expect(resolveErrorKey('NICKNAME_EXISTS', null)).toBe('common.errorUnknown');
   });
 });
+
+// PR3: validateClaimForm (placeholderMembers.js) returns these keys directly,
+// bypassing resolveErrorKey. They were left out of the locale files in PR1
+// pending PR3's claim.* namespace (spec Requirement 7 — no dangling key).
+describe('claim.validation.* locale completeness', () => {
+  const VALIDATION_KEYS = [
+    'claim.validation.nickNameLength',
+    'claim.validation.nickNameFormat',
+    'claim.validation.emailInvalid',
+    'claim.validation.passwordLength',
+  ];
+
+  for (const key of VALIDATION_KEYS) {
+    it(`${key} exists in both en and es`, () => {
+      expect(hasKey(en, key)).toBe(true);
+      expect(hasKey(es, key)).toBe(true);
+    });
+  }
+});
