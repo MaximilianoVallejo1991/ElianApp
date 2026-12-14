@@ -28,12 +28,12 @@ Tracker stays draft/no-merge until PR3 is reviewed; only the tracker merges to m
 
 ## Phase 1: Foundation — utils, services, tests (PR1)
 
-- [ ] 1.1 RED `utils/__tests__/errorKeys.test.js`: every context×code → key present in en/es; `NICKNAME_EXISTS`/`GROUP_FULL` differ `placeholderCreate` vs `claim`; unknown/null/`VALIDATION_ERROR`/`UNKNOWN_ERROR` → `FALLBACK_KEY` [R5][D2]
-- [ ] 1.2 GREEN `utils/errorKeys.js`: `resolveErrorKey(code, context)`, 4 contexts, **9** codes incl. `VALIDATION_ERROR` fallback (corrected from spec's "eight") [R5][D2]
-- [ ] 1.3 RED `utils/__tests__/placeholderMembers.test.js`: `isPlaceholderMember` (null email→true, real email→false, `{}`/null→false); `validateClaimForm` rejects "Mamá"/"Carlos Pérez"/<3/>30/bad email/password<6 [discovered constraint]
-- [ ] 1.4 GREEN `utils/placeholderMembers.js`: `isPlaceholderMember`, `validateClaimForm` mirroring `consumeClaimSchema` 1:1 [R1][R4][discovered constraint]
-- [ ] 1.5 `services/api.js`: add `membershipService.addPlaceholder/renamePlaceholder/generateClaimLink`; add `claimService.validate/consume` [R1][R2][R3][R4]
-- [ ] 1.6 REFACTOR + verify: `pnpm --filter frontend exec vitest run` green (baseline 4 files/52 tests → 6 files)
+- [x] 1.1 RED `utils/__tests__/errorKeys.test.js`: every context×code → key present in en/es; `NICKNAME_EXISTS`/`GROUP_FULL` differ `placeholderCreate` vs `claim`; unknown/null/`VALIDATION_ERROR`/`UNKNOWN_ERROR` → `FALLBACK_KEY` [R5][D2]
+- [x] 1.2 GREEN `utils/errorKeys.js`: `resolveErrorKey(code, context)`, 4 contexts, **9** codes incl. `VALIDATION_ERROR` fallback (corrected from spec's "eight") [R5][D2]
+- [x] 1.3 RED `utils/__tests__/placeholderMembers.test.js`: `isPlaceholderMember` (null email→true, real email→false, `{}`/null→false); `validateClaimForm` rejects "Mamá"/"Carlos Pérez"/<3/>30/bad email/password<6 [discovered constraint]
+- [x] 1.4 GREEN `utils/placeholderMembers.js`: `isPlaceholderMember`, `validateClaimForm` mirroring `consumeClaimSchema` 1:1 [R1][R4][discovered constraint]
+- [x] 1.5 `services/api.js`: add `membershipService.addPlaceholder/renamePlaceholder/generateClaimLink`; add `claimService.validate/consume` [R1][R2][R3][R4]. **Deviation**: added `services/__tests__/placeholderClaim.api.test.js` (RED→GREEN, axios mocked via `vi.mock`) — not in the original plan, added per apply-time instruction to prove URL/method/body per service method.
+- [x] 1.6 REFACTOR + verify: `pnpm --filter frontend exec vitest run` green (baseline 4 files/52 tests → **7 files/90 tests**, not 6 files, due to 1.5's added test file). Backend unchanged at 17 files/172 tests.
 
 ## Phase 2: Owner-side UI (PR2, base: PR1 branch)
 
