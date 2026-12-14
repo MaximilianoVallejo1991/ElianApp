@@ -160,6 +160,15 @@ export const membershipService = {
 
   leave: (groupId) =>
     api.post(`/groups/${groupId}/leave`),
+
+  addPlaceholder: (groupId, nickName) =>
+    api.post(`/groups/${groupId}/members/placeholder`, { nickName }),
+
+  renamePlaceholder: (groupId, userId, nickName) =>
+    api.patch(`/groups/${groupId}/members/${userId}/name`, { nickName }),
+
+  generateClaimLink: (groupId, userId) =>
+    api.post(`/groups/${groupId}/members/${userId}/claim-link`),
 };
 
 //
@@ -214,6 +223,18 @@ export const inviteService = {
 
   acceptInvite: (token) =>
     api.post(`/invites/${token}/accept`),
+};
+
+//
+// Claim API (public — placeholder members claiming their own account)
+//
+
+export const claimService = {
+  validate: (token) =>
+    api.get(`/claims/${token}`),
+
+  consume: (token, { email, password, nickName }) =>
+    api.post(`/claims/${token}`, { email, password, nickName }),
 };
 
 export default api;
