@@ -30,8 +30,25 @@ import { vi } from 'vitest';
  * `createExpense`'s COLLECTIVE inline item-creation path. `group.delete` and
  * `period.deleteMany` were added in PR 4 for `deleteGroup`'s new
  * `$transaction` (ADR-30).
+ * `user` delegate (`findUnique`/`findFirst`/`create`/`update`/`updateMany`)
+ * and `groupMember.create`/`update`/`count` were added in PR1 of the
+ * `placeholder-members` change — `findFirst` backs the credentialed-only
+ * nickName lookup (ADR-1) in `auth.service.js`/`membership.service.js`;
+ * `create`/`update`/`updateMany`/`count` are reused by the later
+ * placeholder/claim PRs of the same change without touching this file
+ * again. `groupMember.findFirst` was added in the PR2 review addendum of
+ * `placeholder-members` for the within-group display-name-uniqueness guard
+ * (`addPlaceholder`/`renamePlaceholder` now join through `user.nickName`
+ * scoped to one `groupId`, instead of the global `user.findFirst` check).
  */
 const prisma = {
+  user: {
+    findUnique: vi.fn(),
+    findFirst: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+  },
   group: {
     findUnique: vi.fn(),
     update: vi.fn(),
@@ -39,7 +56,11 @@ const prisma = {
   },
   groupMember: {
     findUnique: vi.fn(),
+    findFirst: vi.fn(),
     findMany: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    count: vi.fn(),
   },
   period: {
     findFirst: vi.fn(),

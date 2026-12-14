@@ -43,3 +43,21 @@ export const inviteSchema = z.union([
     nickName: z.string().min(1, 'Nickname is required'),
   }),
 ]);
+
+/**
+ * POST /groups/:groupId/members/placeholder
+ *
+ * Owner-only. Creates a credential-less placeholder member by name alone.
+ */
+export const addPlaceholderSchema = z.object({
+  nickName: z.string().min(1, 'Nickname is required'),
+});
+
+/**
+ * PATCH /groups/:groupId/members/:userId/name
+ *
+ * Owner-only. Renames an uncredentialed placeholder member.
+ */
+export const renamePlaceholderSchema = z.object({
+  nickName: z.string().min(1, 'Nickname is required'),
+});
