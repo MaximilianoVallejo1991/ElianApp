@@ -37,17 +37,17 @@ Tracker stays draft/no-merge until PR3 is reviewed; only the tracker merges to m
 
 ## Phase 2: Owner-side UI (PR2, base: PR1 branch)
 
-- [ ] 2.1 `MemberManagementPanel.jsx`: add `groupId` to props destructure (already passed at `GroupDetailPage.jsx:1422`, currently unread) [correction]
-- [ ] 2.2 Add name-only create-placeholder form, owner-gated, wired to new `onAddPlaceholder` prop [R1]
-- [ ] 2.3 Add per-row rename action, shown only while unclaimed (`isPlaceholderMember(member)` true), wired to `onRenamePlaceholder` [R2]
-- [ ] 2.4 Add per-row "generate claim link" action opening `ClaimLinkModal`; hidden once claimed [R3]
-- [ ] 2.5 Add `member.placeholder` badge (`bg-secondary/10 text-secondary`, text-only, no emoji) + `member.placeholderHint` in the email-line slot, both driven by `isPlaceholderMember` [R6][D5]
-- [ ] 2.6 Wire `NICKNAME_EXISTS`/`GROUP_FULL`/`FORBIDDEN` via `resolveErrorKey(code,'placeholderCreate'|'placeholderRename')` into the panel's existing error banner [R1][R2][R5]
-- [ ] 2.7 New `components/ClaimLinkModal.jsx` mirroring `InviteModal.jsx`: explicit "Issue link" button (no POST-on-mount), sticky `copied` (no 2500ms reset), two-button re-issue confirm mirroring `MemberManagementPanel.jsx:197-214` [D1][R3]
-- [ ] 2.8 Wire `NOT_A_PLACEHOLDER`/`FORBIDDEN` via `resolveErrorKey(code,'claimLink')` in `ClaimLinkModal` [R3][R5]
-- [ ] 2.9 `GroupDetailPage.jsx`: add `handleAddPlaceholder`/`handleRenamePlaceholder` (await service → `loadGroup()`), mirroring `handleRemoveMember` (lines 252-264); pass as new props to the panel [R1][R2][correction]
-- [ ] 2.10 `locales/{en,es}.json`: add `member.placeholder`, `member.placeholderHint`, `member.errors.{NICKNAME_EXISTS,GROUP_FULL,NOT_A_PLACEHOLDER,FORBIDDEN}`, `claimLinkModal.*` keys [R7][D3]
-- [ ] 2.11 Manual smoke in browser: create, rename, issue-link, re-issue warning; confirm no regression to remove/freeze/`InviteModal`
+- [x] 2.1 `MemberManagementPanel.jsx`: add `groupId` to props destructure (already passed at `GroupDetailPage.jsx:1422`, currently unread) [correction]
+- [x] 2.2 Add name-only create-placeholder form, owner-gated, wired to new `onAddPlaceholder` prop [R1]
+- [x] 2.3 Add per-row rename action, shown only while unclaimed (`isPlaceholderMember(member)` true), wired to `onRenamePlaceholder` [R2]
+- [x] 2.4 Add per-row "generate claim link" action opening `ClaimLinkModal`; hidden once claimed [R3]
+- [x] 2.5 Add `member.placeholder` badge (`bg-secondary/10 text-secondary`, text-only, no emoji) + `member.placeholderHint` in the email-line slot, both driven by `isPlaceholderMember` [R6][D5]
+- [x] 2.6 Wire `NICKNAME_EXISTS`/`GROUP_FULL`/`FORBIDDEN` via `resolveErrorKey(code,'placeholderCreate'|'placeholderRename')` into the panel's existing error banner [R1][R2][R5]
+- [x] 2.7 New `components/ClaimLinkModal.jsx` mirroring `InviteModal.jsx`: explicit "Issue link" button (no POST-on-mount), sticky `copied` (no 2500ms reset), two-button re-issue confirm mirroring `MemberManagementPanel.jsx:197-214` [D1][R3]
+- [x] 2.8 Wire `NOT_A_PLACEHOLDER`/`FORBIDDEN` via `resolveErrorKey(code,'claimLink')` in `ClaimLinkModal` [R3][R5]
+- [x] 2.9 `GroupDetailPage.jsx`: add `handleAddPlaceholder`/`handleRenamePlaceholder` (await service → `loadGroup()`), mirroring `handleRemoveMember` (lines 252-264); pass as new props to the panel [R1][R2][correction]
+- [x] 2.10 `locales/{en,es}.json`: add `member.placeholder`, `member.placeholderHint`, `member.errors.{NICKNAME_EXISTS,GROUP_FULL,NOT_A_PLACEHOLDER,FORBIDDEN}`, `claimLinkModal.*` keys [R7][D3]. **Note**: `member.errors.*` already existed from PR1; this batch added `member.placeholder`/`placeholderHint`/`addPlaceholder*`/`rename*`/`generateClaimLink*` and the full `claimLinkModal.*` namespace (not `claim.*`, despite design.md's prose mentioning a `claim.doneCopied` key — kept PR2 self-contained and out of PR3's reserved `claim.*` namespace; flagged as an interpretive call).
+- [ ] 2.11 Manual smoke in browser: create, rename, issue-link, re-issue warning; confirm no regression to remove/freeze/`InviteModal`. **NOT performed — requires a human in a real browser; this batch is an automated coding agent.** Must be done before PR2 merges.
 
 ## Phase 3: Public Claim Page (PR3, base: PR2 branch)
 
