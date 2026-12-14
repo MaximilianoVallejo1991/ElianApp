@@ -96,20 +96,26 @@ Chain strategy: feature-branch-chain
 
 ## Phase 3 (PR3) — Claim issue + consume
 
-- [ ] 3.1 [RED] `src/services/__tests__/invite.service.test.js` (new): `generateClaimLink` — owner-only; stores `sha256(rawToken)`; raw token returned once; `claimExpires` = +24h.
-- [ ] 3.2 [GREEN] implement `generateClaimLink` (shape from `generateInviteLink`, storage from reset — ADR-4).
-- [ ] 3.3 [RED] add: `validateClaimToken` — unknown/expired → `INVALID_TOKEN`/`TOKEN_EXPIRED`; valid → bound placeholder info.
-- [ ] 3.4 [GREEN] implement `validateClaimToken`.
-- [ ] 3.5 [RED] add: `consumeClaimToken` happy path — credentials set on the SAME `User.id`; token cleared; `EMAIL_EXISTS`/`NICKNAME_EXISTS` rejected before any write.
-- [ ] 3.6 [GREEN] implement `consumeClaimToken` validations-then-write.
-- [ ] 3.7 [RED] `src/services/__tests__/claim-concurrency.test.js` (new, mirrors `payment-concurrency.test.js` structure+disclaimer): second concurrent consume on the same token → `ALREADY_CLAIMED` 409, first success unaffected.
-- [ ] 3.8 [GREEN] wrap the write in `assertAtomicTransition(tx.user, {where:{id, claimToken:hash, email:null}, ...errorCode:'ALREADY_CLAIMED'})` inside `$transaction`.
-- [ ] 3.9 [RED] add: expired `claimExpires` → `TOKEN_EXPIRED` 410, no credentials changed.
-- [ ] 3.10 [GREEN] expiry check before the transaction.
-- [ ] 3.11 [RED] add: `ACTIVE` placeholder claims successfully at a full (10-member) group; `REMOVED` placeholder's claim re-checks the cap and fails `GROUP_FULL`.
-- [ ] 3.12 [GREEN] skip cap check for `ACTIVE`; gate cap-check+reactivate on `REMOVED` (ADR-5 consequence).
-- [ ] 3.13 New `src/routes/claim.routes.js`: `POST /groups/:groupId/members/:userId/claim-link` (owner) + `GET`/`POST /claims/:token` (public). Add `generateClaim`/`validateClaim`/`consumeClaim` to `invite.controller.js`. Mount `claimRoutes` twice in `src/index.js` (`/claims` top-level + `/groups/:groupId`), mirroring `invite.routes.js`'s dual mount.
-- [ ] 3.14 `src/schemas/auth.schemas.js`: `consumeClaimSchema` (`email`, `password` min 6, `nickName` per `registerSchema`).
+- [x] 3.1 [RED] `src/services/__tests__/invite.service.test.js` (new): `generateClaimLink` — owner-only; stores `sha256(rawToken)`; raw token returned once; `claimExpires` = +24h.
+- [x] 3.2 [GREEN] implement `generateClaimLink` (shape from `generateInviteLink`, storage from reset — ADR-4).
+- [x] 3.3 [RED] add: `validateClaimToken` — unknown/expired → `INVALID_TOKEN`/`TOKEN_EXPIRED`; valid → bound placeholder info.
+- [x] 3.4 [GREEN] implement `validateClaimToken`.
+- [x] 3.5 [RED] add: `consumeClaimToken` happy path — credentials set on the SAME `User.id`; token cleared; `EMAIL_EXISTS`/`NICKNAME_EXISTS` rejected before any write.
+  - WIDENED beyond the original wording (a fresh read of the PR2 within-group uniqueness rule applies here too, task-list correction): `NICKNAME_EXISTS` is checked at BOTH doors — (1) global, against the credentialed-only partial unique index's set, and (2) within the claimer's own group via `isNicknameTakenInGroup` (exported from `membership.service.js`), with the claimer's own id passed as `excludeUserId` so claiming under one's own current name never self-collides. Added dedicated tests for both doors plus the self-exclusion case.
+- [x] 3.6 [GREEN] implement `consumeClaimToken` validations-then-write.
+- [x] 3.7 [RED] `src/services/__tests__/claim-concurrency.test.js` (new, mirrors `payment-concurrency.test.js` structure+disclaimer): second concurrent consume on the same token → `ALREADY_CLAIMED` 409, first success unaffected.
+  - VERDICT: passed immediately against 3.6's implementation (`assertAtomicTransition` was already wired in during 3.6, mirroring the 2.3/2.8 "confirm passes with zero code change" pattern) — see 3.8.
+- [x] 3.8 [GREEN] wrap the write in `assertAtomicTransition(tx.user, {where:{id, claimToken:hash, email:null}, ...errorCode:'ALREADY_CLAIMED'})` inside `$transaction`.
+  - CONFIRMED, zero additional code — already implemented as part of 3.6.
+- [x] 3.9 [RED] add: expired `claimExpires` → `TOKEN_EXPIRED` 410, no credentials changed.
+  - VERDICT: passed immediately against 3.6's implementation (the expiry check is shared with `validateClaimToken`'s guard, written during 3.4/3.6) — zero additional code.
+- [x] 3.10 [GREEN] expiry check before the transaction.
+  - CONFIRMED, zero additional code — already implemented as part of 3.6.
+- [x] 3.11 [RED] add: `ACTIVE` placeholder claims successfully at a full (10-member) group; `REMOVED` placeholder's claim re-checks the cap and fails `GROUP_FULL`.
+- [x] 3.12 [GREEN] skip cap check for `ACTIVE`; gate cap-check+reactivate on `REMOVED` (ADR-5 consequence).
+- [x] 3.13 New `src/routes/claim.routes.js`: `POST /groups/:groupId/members/:userId/claim-link` (owner) + `GET`/`POST /claims/:token` (public). Add `generateClaim`/`validateClaim`/`consumeClaim` to `invite.controller.js`. Mount `claimRoutes` twice in `src/index.js` (`/claims` top-level + `/groups/:groupId`), mirroring `invite.routes.js`'s dual mount.
+  - ADDED (interpretive call, not in the original task wording): `generateClaimLink` also scopes `targetUserId` to a membership in `groupId` (404 `NOT_FOUND` if absent) — the same authorization-boundary reasoning as `renamePlaceholder` (`targetUserId` is untrusted URL input). Without it, an owner could mint a claim link for a user outside their own group.
+- [x] 3.14 `src/schemas/auth.schemas.js`: `consumeClaimSchema` (`email`, `password` min 6, `nickName` per `registerSchema`).
 
 ## Phase 4 (PR4) — Payment owner bypass (independent of 1-3)
 
