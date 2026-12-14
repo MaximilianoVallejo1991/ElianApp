@@ -1,6 +1,6 @@
 import * as authService from '../services/auth.service.js';
-import { signToken } from '../utils/jwt.js';
 import { sendPasswordResetEmail } from '../lib/email.js';
+import { COOKIE_BASE, setAuthCookie } from '../utils/auth-cookie.js';
 
 // ---------------------------------------------------------------------------
 //  Auth Controller
@@ -9,24 +9,12 @@ import { sendPasswordResetEmail } from '../lib/email.js';
 //  Express 5 automatically forwards rejections from async handlers to the
 //  error middleware — no manual try/catch required.
 //
-//  Cookie contract:
+//  Cookie contract (shared with invite.controller.js's consumeClaim via
+//  utils/auth-cookie.js — see that module for the cookie's full shape):
 //    Name:    token
 //    Flags:   httpOnly, secure, sameSite=lax
 //    Max age: 7 days (604800000 ms)
 // ---------------------------------------------------------------------------
-
-/** Shared cookie base options (used for both set and clear). */
-export const COOKIE_BASE = {
-  httpOnly: true,
-  secure: true,
-  sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-};
-
-/** Full options used when setting the JWT cookie. */
-const LOGIN_COOKIE = {
-  ...COOKIE_BASE,
-  maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
-};
 
 // ---------------------------------------------------------------------------
 //  Handlers
@@ -44,8 +32,7 @@ export async function register(req, res) {
   const user = await authService.register({ email, nickName, password, inviteToken });
 
   // Set JWT cookie so the user is logged in immediately after registration
-  const token = signToken({ userId: user.id, email: user.email });
-  res.cookie('token', token, LOGIN_COOKIE);
+  setAuthCookie(res, user);
 
   res.status(201).json(user);
 }
@@ -59,9 +46,7 @@ export async function login(req, res) {
   const { email, password } = req.body;
   const user = await authService.login({ email, password });
 
-  const token = signToken({ userId: user.id, email: user.email });
-
-  res.cookie('token', token, LOGIN_COOKIE);
+  setAuthCookie(res, user);
   res.status(200).json(user);
 }
 
