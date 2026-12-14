@@ -165,10 +165,29 @@ describe('validateClaimToken', () => {
 
   it('returns the bound placeholder info for a valid token', async () => {
     prisma.user.findUnique.mockResolvedValue(unclaimedPlaceholder());
+    prisma.groupMember.findFirst.mockResolvedValue(placeholderMembership());
+    prisma.group.findUnique.mockResolvedValue({ id: groupId, name: 'Roommates' });
 
     const result = await validateClaimToken('some-raw-token');
 
     expect(result).toMatchObject({ userId: placeholderId, nickName: 'Carlos' });
+  });
+
+  it('resolves the group through the placeholder\'s own membership, matching consumeClaimToken, and returns groupId/groupName alongside userId/nickName', async () => {
+    prisma.user.findUnique.mockResolvedValue(unclaimedPlaceholder());
+    prisma.groupMember.findFirst.mockResolvedValue(placeholderMembership());
+    prisma.group.findUnique.mockResolvedValue({ id: groupId, name: 'Roommates' });
+
+    const result = await validateClaimToken('some-raw-token');
+
+    expect(result).toEqual({
+      userId: placeholderId,
+      nickName: 'Carlos',
+      groupId,
+      groupName: 'Roommates',
+    });
+    expect(prisma.groupMember.findFirst).toHaveBeenCalledWith({ where: { userId: placeholderId } });
+    expect(prisma.group.findUnique).toHaveBeenCalledWith({ where: { id: groupId } });
   });
 });
 
