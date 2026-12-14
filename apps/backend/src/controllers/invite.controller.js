@@ -44,3 +44,43 @@ export async function accept(req, res) {
   const result = await inviteService.consumeInviteToken(token, userId);
   res.status(200).json(result);
 }
+
+// ---------------------------------------------------------------------------
+//  Claim Flow (placeholder-members) — SEPARATE from the invite flow above.
+//  See invite.service.js's "Claim Flow" section for the cross-reference.
+// ---------------------------------------------------------------------------
+
+/**
+ * POST /groups/:groupId/members/:userId/claim-link  (PROTECTED, owner only)
+ *
+ * Issues a single-use claim link bound to one specific placeholder member.
+ */
+export async function generateClaim(req, res) {
+  const { groupId, userId: targetUserId } = req.params;
+  const result = await inviteService.generateClaimLink(groupId, targetUserId, req.user.userId);
+  res.status(201).json(result);
+}
+
+/**
+ * GET /claims/:token  (PUBLIC)
+ *
+ * Validates a claim token and returns the bound placeholder's info for
+ * the claim page to display. Returns 404 if invalid; 410 if expired.
+ */
+export async function validateClaim(req, res) {
+  const { token } = req.params;
+  const info = await inviteService.validateClaimToken(token);
+  res.status(200).json(info);
+}
+
+/**
+ * POST /claims/:token  (PUBLIC, single-use)
+ *
+ * Consumes a claim token: sets the claimer-chosen email/password/nickName
+ * on the SAME existing User row the token is bound to.
+ */
+export async function consumeClaim(req, res) {
+  const { token } = req.params;
+  const result = await inviteService.consumeClaimToken(token, req.body);
+  res.status(200).json(result);
+}
