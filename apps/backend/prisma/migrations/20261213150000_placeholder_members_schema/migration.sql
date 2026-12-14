@@ -21,9 +21,11 @@
 -- NOT mean zero-risk for AVAILABILITY: DROP INDEX + a non-CONCURRENTLY
 -- CREATE UNIQUE INDEX inside one transaction takes a brief write-blocking
 -- lock on `User` while the index builds. Accepted as negligible at this
--- table's current size; CONCURRENTLY is unavailable here because Prisma
--- runs migrations inside a transaction and Postgres forbids
--- CREATE INDEX CONCURRENTLY inside one. Reverting this migration is
+-- table's current size. This migration also carries non-index DDL
+-- (DROP INDEX, ADD COLUMN, ALTER COLUMN ... DROP NOT NULL) that is better
+-- kept atomic; using CONCURRENTLY would mean isolating the index creation
+-- into its own migration file, splitting one logical schema change into
+-- two. That split was not done here. Reverting this migration is
 -- SAFE ONLY WHILE ZERO CREDENTIAL-LESS ROWS EXIST — restoring
 -- `hashedPassword` to NOT NULL fails on any NULL row, and restoring the
 -- global unique `nickName` index fails on any duplicate, which only

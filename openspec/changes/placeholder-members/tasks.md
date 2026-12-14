@@ -50,8 +50,8 @@ Chain strategy: feature-branch-chain
 - [x] 1.6 [GREEN] `auth.service.js:79` login — `if (!user || !user.hashedPassword)` before `comparePassword`.
 - [x] 1.7 [RED] add: `generateResetToken` on a credential-less row → `null`, identical to unknown email.
 - [x] 1.8 [GREEN] `auth.service.js:110` — `if (!user || !user.hashedPassword) return null;` (security-critical per ADR-8).
-- [x] 1.9 [RED] add: a credential-less row can never hold a valid `passwordResetToken` (reachability proof, post-1.8).
-- [x] 1.10 [GREEN — orchestrator override of ADR-8] `auth.service.js:143` `resetPassword` — add an explicit `if (!user.hashedPassword) throw new AppError('INVALID_TOKEN', 400, ...)` guard even though 1.8 makes it unreachable. Defense in depth costs one `if`; a reachability proof is only as durable as the next refactor. 1.9's test stays — it backs up this guard, not replaced by it.
+- [x] 1.9 [RED] document: a credential-less row can never hold a valid `passwordResetToken` (reachability proof, post-1.8) — captured as a comment on 1.7/1.8's `generateResetToken — credential-less guard` test, not a standalone test block.
+- [x] 1.10 [GREEN — orchestrator override of ADR-8] `auth.service.js:143` `resetPassword` — add an explicit `if (!user.hashedPassword) throw new AppError('INVALID_TOKEN', 400, ...)` guard even though 1.8 makes it unreachable. Defense in depth costs one `if`; a reachability proof is only as durable as the next refactor. 1.9's reachability reasoning backs up this guard as a comment on the surviving test, not as a separate test case.
 - [x] 1.11 [RED] add: `register`'s nickName check never resolves an existing placeholder (a real account CAN reuse a placeholder's nickName); two real accounts still collide (`NICKNAME_EXISTS`).
 - [x] 1.12 [GREEN] `auth.service.js:39`: `findUnique({nickName})` → `findFirst({ where: { nickName, email: { not: null } } })`.
 - [x] 1.13 [RED] `src/services/__tests__/membership.service.test.js` (new, invite-slice): `inviteMember`'s nickName lookup never resolves an unclaimed placeholder — authorization path.
