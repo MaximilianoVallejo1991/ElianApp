@@ -25,7 +25,7 @@ postgresql://postgres.xxxx:your_password@aws-0-us-east-1.pooler.supabase.com:654
 
 ### Run migrations
 
-From your local machine (once):
+Render applies pending migrations on every deploy through the build command (see below). This needs `DIRECT_URL`: the **session** mode connection string (port 5432). To run them by hand:
 
 ```bash
 cd apps/backend
@@ -46,7 +46,7 @@ npx prisma migrate deploy
 | Field | Value |
 |-------|-------|
 | **Root Directory** | `apps/backend` |
-| **Build Command** | `cd ../.. && pnpm install --filter @splitwise/backend... && pnpm --filter @splitwise/backend exec prisma generate` |
+| **Build Command** | `cd ../.. && pnpm install --filter @splitwise/backend... --prod=false && pnpm --filter @splitwise/backend exec prisma generate && pnpm --filter @splitwise/backend exec prisma migrate deploy` |
 | **Start Command** | `node src/index.js` |
 | **Node Version** | 18+ |
 
@@ -54,6 +54,7 @@ npx prisma migrate deploy
 
 ```env
 DATABASE_URL=postgresql://postgres.xxxx:your_password@aws-0-us-east-1.pooler.supabase.com:6543/postgres
+DIRECT_URL=postgresql://postgres.xxxx:your_password@aws-0-us-east-1.pooler.supabase.com:5432/postgres
 JWT_SECRET=your-long-random-secret-here
 CORS_ORIGIN=https://your-app.vercel.app
 FRONTEND_URL=https://your-app.vercel.app
