@@ -104,7 +104,7 @@ The frontend MUST serve `/claim/:token` as a public route, reachable and fully f
 
 ### Requirement: Every Documented Claim-Flow Error Code Is Surfaced With Actionable, Localized Copy
 
-The frontend MUST handle all eight backend error codes relevant to the placeholder/claim flow — `NICKNAME_EXISTS`, `EMAIL_EXISTS`, `NOT_A_PLACEHOLDER`, `GROUP_FULL`, `ALREADY_CLAIMED`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `FORBIDDEN` — with a distinct, actionable, localized message per code rather than a single generic failure message. `GROUP_FULL` reaching the claim page (the group reached its cap between link issuance and claim submission, including a REMOVED member's reactivation hitting the cap) MUST be surfaced with copy that tells the unauthenticated claimer there is nothing they personally can do and that they should contact the group owner — not copy written for the owner's own context. `EMAIL_EXISTS` on the claim page MUST tell the claimer they already have an account under that email and should log in instead of registering a new one. `ALREADY_CLAIMED` MUST tell the claimer this link has already been used and point them to log in. `TOKEN_EXPIRED` MUST tell the claimer to ask the group owner for a new link. `INVALID_TOKEN` MUST tell the claimer the link is not valid. `FORBIDDEN` on an owner-only action MUST tell the acting user only the group owner can perform it.
+The frontend MUST handle all eight backend error codes relevant to the placeholder/claim flow — `NICKNAME_EXISTS`, `EMAIL_EXISTS`, `NOT_A_PLACEHOLDER`, `GROUP_FULL`, `ALREADY_CLAIMED`, `TOKEN_EXPIRED`, `INVALID_TOKEN`, `FORBIDDEN` — with a distinct, actionable, localized message per code rather than a single generic failure message. `GROUP_FULL` reaching the claim page (the group reached its cap between link issuance and claim submission, including a REMOVED member's reactivation hitting the cap) MUST be surfaced with copy that tells the unauthenticated claimer there is nothing they personally can do and that they should contact the group owner — not copy written for the owner's own context. `EMAIL_EXISTS` on the claim page MUST tell the claimer they already have an account under that email and should log in instead of registering a new one. `ALREADY_CLAIMED` MUST tell the claimer this link has already been used and point them to log in. The backend returns `ALREADY_CLAIMED` only to a concurrent submission that loses the race: a successful claim clears the token, so any later open or submit of a used link returns `INVALID_TOKEN`, and the "link is not valid" copy is the accepted outcome for that case (owner decision, 2026-12-14). `TOKEN_EXPIRED` MUST tell the claimer to ask the group owner for a new link. `INVALID_TOKEN` MUST tell the claimer the link is not valid. `FORBIDDEN` on an owner-only action MUST tell the acting user only the group owner can perform it.
 
 #### Scenario: GROUP_FULL on the claim page points the claimer back at the owner
 
@@ -118,11 +118,17 @@ The frontend MUST handle all eight backend error codes relevant to the placehold
 - WHEN the claim request is submitted
 - THEN the backend returns `{ code: "EMAIL_EXISTS" }` and the frontend tells the claimer they already have an account with that email and should log in instead
 
-#### Scenario: ALREADY_CLAIMED tells the claimer to log in
+#### Scenario: ALREADY_CLAIMED on a concurrent submission tells the claimer to log in
 
-- GIVEN a claim token that has already been successfully consumed once
-- WHEN a second visitor submits that same token
-- THEN the backend returns `{ code: "ALREADY_CLAIMED" }` and the frontend tells the visitor this link has already been used and directs them to log in
+- GIVEN two submissions of the same unused claim token are processed concurrently, and both pass the token lookup and credential checks before either commits
+- WHEN the second submission attempts to write
+- THEN the backend returns `{ code: "ALREADY_CLAIMED" }` for it and the frontend tells that visitor this link has already been used and directs them to log in
+
+#### Scenario: A used claim link is reported as not valid
+
+- GIVEN a claim token that has already been successfully consumed
+- WHEN a visitor later opens or submits `/claim/:token` for that token
+- THEN the backend returns `{ code: "INVALID_TOKEN" }` and the frontend tells the visitor the link is not valid
 
 #### Scenario: TOKEN_EXPIRED tells the claimer to ask the owner for a new link
 
