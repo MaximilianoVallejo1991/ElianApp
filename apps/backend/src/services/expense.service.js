@@ -69,24 +69,71 @@ async function getActiveMemberIds(groupId) {
 /**
  * Validate that every id in `userIds` is a currently active member of
  * `groupId`, throwing on the first offender (iteration order preserved —
- * ADR-18). No-ops on an empty/nullish list.
+ * ADR-18). No-ops on an empty/nullish list. `alreadyOnExpense` ids pass even if
+ * they have left: leaving never changes an existing expense.
  *
- * Shared by `computeSplits`' EQUAL branch (only when the caller explicitly
- * supplied `participantIds` — see `participantIdsAreCallerProvided`) and its
- * PERCENTAGE branch (unconditionally) — one validator, not a copy per branch
+ * Shared by `computeSplits`' EQUAL branch (only when `participantIds` is
+ * non-empty) and its PERCENTAGE branch (unconditionally) — one validator, not a
+ * copy per branch
  * (item 4).
  *
  * @param {string} groupId
  * @param {string[]} userIds
  * @throws {AppError} INVALID_PARTICIPANTS 400
  */
-async function assertActiveMembers(groupId, userIds) {
+async function assertActiveMembers(groupId, userIds, alreadyOnExpense = []) {
   if (!userIds || userIds.length === 0) return;
-  const activeMemberSet = new Set(await getActiveMemberIds(groupId));
+  const allowed = new Set([...(await getActiveMemberIds(groupId)), ...alreadyOnExpense]);
   for (const userId of userIds) {
-    if (!activeMemberSet.has(userId)) {
+    if (!allowed.has(userId)) {
       throw new AppError('INVALID_PARTICIPANTS', 400, `User ${userId} is not an active group member`);
     }
+  }
+}
+
+/**
+ * Validate that `payerId` can be set as the payer of an expense.
+ *
+ * @param {string} groupId
+ * @param {string} payerId
+ * @throws {AppError} NOT_MEMBER 400 | MEMBER_FROZEN 403
+ */
+async function assertValidPayer(groupId, payerId) {
+  const membership = await prisma.groupMember.findUnique({
+    where: { groupId_userId: { groupId, userId: payerId } },
+  });
+
+  if (!membership || membership.status !== 'ACTIVE') {
+    throw new AppError('NOT_MEMBER', 400, 'Payer must be an active group member');
+  }
+
+  if (membership.isFrozen) {
+    throw new AppError(
+      'MEMBER_FROZEN',
+      403,
+      'This member is frozen ❄️ and cannot create new expenses',
+    );
+  }
+}
+
+/**
+ * A payer change moves money, so it is refused under the same conditions as
+ * creating an expense: group permanently closed, or a STATIC period not open.
+ *
+ * @param {object} expense — persisted expense
+ * @param {{ balanceMode: string }} group
+ * @throws {AppError} GROUP_CLOSED 403 | PERIOD_FROZEN 409
+ */
+async function assertPayerCanChange(expense, group) {
+  if (await isGroupLocked(expense.groupId)) {
+    throw new AppError('GROUP_CLOSED', 403, 'Group is permanently closed');
+  }
+
+  if (group.balanceMode !== 'STATIC' || !expense.periodId) return;
+
+  const period = await prisma.period.findUnique({ where: { id: expense.periodId } });
+  if (['CLOSING', 'CLOSED', 'FINAL'].includes(period?.status)) {
+    throw new AppError('PERIOD_FROZEN', 409, 'Cannot change the payer outside an open period');
   }
 }
 
@@ -98,11 +145,8 @@ async function assertActiveMembers(groupId, userIds) {
  * @param {Array<{ userId: string, amount?: number, percentage?: number }>} splits
  * @param {string} groupId — needed to fetch active members for EQUAL splits
  * @param {string[]} [participantIds] — optional list of specific participant IDs
- * @param {{ participantIdsAreCallerProvided?: boolean }} [options] — fail-closed
- *   default `true` (item 4/ADR-16): only `updateExpense`'s internal
- *   reconstruction fallback passes `false`, since that list is already
- *   filtered to active members and re-validating it would 400 a `PUT
- *   { amount }` on any expense with a departed participant.
+ * @param {string[]} [alreadyOnExpense] — participants of the expense being
+ *   updated, accepted even if they have since left the group
  * @returns {Promise<Array<{ userId: string, amount: number, percentage?: number }>>}
  */
 async function computeSplits(
@@ -111,7 +155,7 @@ async function computeSplits(
   splits,
   groupId,
   participantIds,
-  { participantIdsAreCallerProvided = true } = {},
+  alreadyOnExpense,
 ) {
   validateSplits(totalAmount, splitType, splits);
 
@@ -121,10 +165,7 @@ async function computeSplits(
     let memberIds;
 
     if (participantIds && participantIds.length > 0) {
-      // Validate only a caller-supplied list — never a reconstructed one.
-      if (participantIdsAreCallerProvided) {
-        await assertActiveMembers(groupId, participantIds);
-      }
+      await assertActiveMembers(groupId, participantIds, alreadyOnExpense);
       // Use the provided participant IDs directly
       memberIds = participantIds;
     } else {
@@ -146,7 +187,7 @@ async function computeSplits(
     // unconditionally, not just when participantIds was supplied, so a
     // request with explicit splits and no participantIds is still checked
     // (adjacent gap, item 4 fold-in).
-    await assertActiveMembers(groupId, filteredSplits.map((s) => s.userId));
+    await assertActiveMembers(groupId, filteredSplits.map((s) => s.userId), alreadyOnExpense);
 
     calculatedSplits = calculatePercentageSplits(totalAmount, filteredSplits);
   } else {
@@ -195,23 +236,8 @@ export async function createExpense(groupId, data, userId) {
     throw new AppError('GROUP_CLOSED', 403, 'Group is permanently closed');
   }
 
-  // 2. Verify payer is ACTIVE member
-  const payerMembership = await prisma.groupMember.findUnique({
-    where: { groupId_userId: { groupId, userId: data.payerId } },
-  });
-
-  if (!payerMembership || payerMembership.status !== 'ACTIVE') {
-    throw new AppError('NOT_MEMBER', 400, 'Payer must be an active group member');
-  }
-
-  // 2b. Check payer is not frozen
-  if (payerMembership.isFrozen) {
-    throw new AppError(
-      'MEMBER_FROZEN',
-      403,
-      'This member is frozen ❄️ and cannot create new expenses',
-    );
-  }
+  // 2. Verify payer is an ACTIVE, not frozen member
+  await assertValidPayer(groupId, data.payerId);
 
   // 3. For STATIC groups: period handling
   let periodId = null;
@@ -566,10 +592,46 @@ export async function getExpense(expenseId, userId) {
 }
 
 /**
+ * Whether an update body leaves the expense's split inputs as persisted, so the
+ * split rows must not be recalculated. The edit form always sends all of them.
+ *
+ * @param {object} existing — persisted expense
+ * @param {Array<{ userId: string, percentage: * }>} existingSplits
+ * @param {object} data — update body
+ * @returns {boolean}
+ */
+function keepsPersistedSplits(existing, existingSplits, data) {
+  if (data.amount !== undefined && data.amount !== Number(existing.amount)) return false;
+  if (data.splitType !== undefined && data.splitType !== existing.splitType) return false;
+
+  const isCollective = existing.splitType === 'COLLECTIVE';
+  const persistedIds = new Set(
+    isCollective ? existing.participantIds : existingSplits.map((s) => s.userId),
+  );
+  const samePeople = (ids) =>
+    !ids?.length || (ids.length === persistedIds.size && ids.every((id) => persistedIds.has(id)));
+
+  if (!samePeople(data.participantIds)) return false;
+
+  if (isCollective) {
+    return data.sharedCosts === undefined || data.sharedCosts === Number(existing.sharedCosts);
+  }
+
+  if (existing.splitType !== 'PERCENTAGE' || !data.splits?.length) return true;
+
+  const persisted = new Map(existingSplits.map((s) => [s.userId, Number(s.percentage)]));
+  return (
+    samePeople(data.splits.map((s) => s.userId)) &&
+    data.splits.every((s) => s.percentage === persisted.get(s.userId))
+  );
+}
+
+/**
  * Update an expense. Only the payer or creator can update.
  *
- * If amount or splitType changed, splits are recalculated.
- * ExpenseSplit records are replaced (delete old + create new).
+ * Splits are recalculated only if the amount, splitType, participants or
+ * percentages differ from what is persisted; then ExpenseSplit records are
+ * replaced (delete old + create new).
  *
  * @param {string} expenseId
  * @param {{ amount?: number, description?: string, category?: string, splitType?: string, splits?: Array }} data
@@ -593,7 +655,7 @@ export async function updateExpense(expenseId, data, userId) {
   // Fetch group to check ownerId
   const group = await prisma.group.findUnique({
     where: { id: existing.groupId },
-    select: { ownerId: true },
+    select: { ownerId: true, balanceMode: true },
   });
 
   const isGroupOwner = group?.ownerId === userId;
@@ -607,17 +669,33 @@ export async function updateExpense(expenseId, data, userId) {
     );
   }
 
+  // Only a new payer is validated: an old expense whose payer has since left or
+  // been frozen must stay editable.
+  if (data.payerId !== undefined && data.payerId !== existing.payerId) {
+    await assertPayerCanChange(existing, group);
+    await assertValidPayer(existing.groupId, data.payerId);
+  }
+
   // Does this partial update need splits recalculated at all? Gate on EVERY
   // field that can change what a recompute would produce — not just
   // amount/splitType/splits. `participantIds` alone (no amount/splitType/
   // splits in the body) MUST also trigger recompute: EQUAL membership is
   // driven entirely by participantIds, so a participantIds-only PUT would
   // otherwise be silently dropped (second addendum, Bug 2).
-  const needsRecompute =
+  const touchesSplits =
     data.amount !== undefined ||
     data.splitType !== undefined ||
     data.splits !== undefined ||
     data.participantIds !== undefined;
+
+  const staysCollective =
+    existing.splitType === 'COLLECTIVE' && (data.splitType ?? 'COLLECTIVE') === 'COLLECTIVE';
+  const existingSplits =
+    touchesSplits && !staysCollective
+      ? await prisma.expenseSplit.findMany({ where: { expenseId } })
+      : [];
+
+  const needsRecompute = touchesSplits && !keepsPersistedSplits(existing, existingSplits, data);
 
   let updatedExpense;
 
@@ -639,12 +717,6 @@ export async function updateExpense(expenseId, data, userId) {
     // silently expands EQUAL to every active member).
     let effectiveParticipantIds = data.participantIds;
     let effectiveSplitsInput = data.splits;
-    // Fail-closed default (ADR-16/17): flipped to `false` only on the exact
-    // line below where the reconstruction fallback overwrites
-    // effectiveParticipantIds — that list is already active-filtered, so
-    // re-validating it would 400 a `PUT { amount }` on any expense with a
-    // departed participant.
-    let participantIdsAreCallerProvided = true;
 
     if (effectiveSplitType === 'COLLECTIVE') {
       // computeSplits has no COLLECTIVE branch — it always throws
@@ -673,17 +745,11 @@ export async function updateExpense(expenseId, data, userId) {
 
       // Splits-CONTENT reconstruction only matters for PERCENTAGE — EQUAL
       // ignores `splits` content entirely (neither `validateSplits` nor
-      // `computeSplits`' EQUAL branch ever reads it), so there is nothing to
-      // reconstruct for EQUAL. Excluding EQUAL here also means an EQUAL
-      // update with an explicit, non-empty `participantIds` skips the
-      // `expenseSplit.findMany` + `getActiveMemberIds` query pair entirely
-      // (third addendum, Fix 2) instead of running it just to build a
-      // `splits` array `computeSplits` throws away for EQUAL anyway.
+      // `computeSplits`' EQUAL branch ever reads it).
       // Item 5: treat an explicit EMPTY splits array the same as omitted,
       // mirroring participantIdsNotProvided above — `PUT { amount, splits: [] }`
       // on a PERCENTAGE expense must reconstruct from persisted data, not
-      // fail closed with INVALID_SPLITS. The `!== 'EQUAL'` gate stays the
-      // FIRST conjunct so EQUAL still short-circuits before the array test.
+      // fail closed with INVALID_SPLITS.
       const needsSplitsReconstruction =
         effectiveSplitType !== 'EQUAL' && (!effectiveSplitsInput || effectiveSplitsInput.length === 0);
 
@@ -701,70 +767,36 @@ export async function updateExpense(expenseId, data, userId) {
         participantIdsNotProvided &&
         (effectiveSplitType === 'EQUAL' || needsSplitsReconstruction);
 
-      if (needsParticipantReconstruction || needsSplitsReconstruction) {
-        // Fall back to the expense's EXISTING persisted splits instead of
-        // treating "omitted" as "empty". Filtered to active members only,
-        // so a member who has since left the group never gets silently
-        // resurrected (e.g. PERCENTAGE 60/40 -> B leaves -> a `PUT
-        // { amount }` must not bring back B's 40%). The two queries don't
-        // depend on each other — run them concurrently.
-        const [existingSplits, activeMemberIds] = await Promise.all([
-          prisma.expenseSplit.findMany({ where: { expenseId } }),
-          getActiveMemberIds(existing.groupId),
-        ]);
-        const activeMemberSet = new Set(activeMemberIds);
-        const activeExistingSplits = existingSplits.filter((s) => activeMemberSet.has(s.userId));
+      if (needsParticipantReconstruction) {
+        // Preserve the ORIGINAL participants of this expense (e.g. 2 of 5
+        // group members, or someone who has since left), instead of letting
+        // computeSplits' EQUAL branch spread it across every CURRENT active
+        // member when no participantIds is forwarded.
+        effectiveParticipantIds = existingSplits.map((s) => s.userId);
 
-        if (needsParticipantReconstruction) {
-          // Preserve the ORIGINAL participant subset this expense was
-          // created with (e.g. 2 of 5 group members), instead of letting
-          // computeSplits' EQUAL branch recalculate across every CURRENT
-          // active member when no participantIds is forwarded.
-          const reconstructedParticipantIds = activeExistingSplits.map((s) => s.userId);
-
-          // computeSplits' EQUAL branch does not itself validate that a
-          // non-empty participantIds list still has active members (that is
-          // a separate, pre-existing gap — see tasks.md), and treats an
-          // EMPTY list as "fall back to every active member", which would
-          // silently defeat the subset we are trying to preserve here. So
-          // if every original participant has left the group, reject
-          // clearly instead of letting that fallback silently expand the
-          // split to the whole group. (PERCENTAGE's own validateSplits sum
-          // check already rejects the equivalent empty-set case naturally.)
-          if (effectiveSplitType === 'EQUAL' && reconstructedParticipantIds.length === 0) {
-            throw new AppError(
-              'INVALID_PARTICIPANTS',
-              400,
-              "None of this expense's original participants are still active group members",
-            );
-          }
-
-          effectiveParticipantIds = reconstructedParticipantIds;
-          participantIdsAreCallerProvided = false;
+        // computeSplits treats an EMPTY list as "every active member".
+        if (effectiveSplitType === 'EQUAL' && effectiveParticipantIds.length === 0) {
+          throw new AppError(
+            'INVALID_PARTICIPANTS',
+            400,
+            'This expense has no participants to split among',
+          );
         }
+      }
 
-        if (needsSplitsReconstruction) {
-          // Only `percentage` is reused from the persisted split — `amount`
-          // is always recomputed fresh by computeSplits for the new total.
-          // Scoped to effectiveParticipantIds (now always defined — either
-          // the caller's explicit list, or just reconstructed above) so an
-          // explicit narrower participantIds also narrows which
-          // reconstructed percentages are used, not just the full persisted
-          // set. If filtering removed someone, the remaining percentages
-          // will no longer sum to 100 — let the EXISTING guards
-          // (calculatePercentageSplits' own internal guard, and
-          // computeSplits' defense-in-depth sum check) correctly reject
-          // with INVALID_SPLITS/VALIDATION_ERROR rather than silently
-          // proceeding or auto-redistributing. (Ignored entirely by
-          // computeSplits for EQUAL — content doesn't matter there.)
-          const participantFilter = new Set(effectiveParticipantIds);
-          effectiveSplitsInput = activeExistingSplits
-            .filter((s) => participantFilter.has(s.userId))
-            .map((s) => ({
-              userId: s.userId,
-              percentage: s.percentage !== null ? Number(s.percentage) : undefined,
-            }));
-        }
+      if (needsSplitsReconstruction) {
+        // Only `percentage` is reused from the persisted split — `amount` is
+        // always recomputed for the new total. Scoped to
+        // effectiveParticipantIds so an explicit narrower list also narrows
+        // the percentages; they then no longer sum to 100 and are rejected
+        // rather than silently redistributed.
+        const participantFilter = new Set(effectiveParticipantIds);
+        effectiveSplitsInput = existingSplits
+          .filter((s) => participantFilter.has(s.userId))
+          .map((s) => ({
+            userId: s.userId,
+            percentage: s.percentage !== null ? Number(s.percentage) : undefined,
+          }));
       }
     }
 
@@ -774,7 +806,10 @@ export async function updateExpense(expenseId, data, userId) {
       effectiveSplitsInput,
       existing.groupId,
       effectiveParticipantIds,
-      { participantIdsAreCallerProvided },
+      [
+        ...existingSplits.map((s) => s.userId),
+        ...(existing.splitType === 'COLLECTIVE' ? existing.participantIds : []),
+      ],
     );
 
     // Delete old splits and create new ones in a transaction
@@ -784,6 +819,7 @@ export async function updateExpense(expenseId, data, userId) {
       return tx.expense.update({
         where: { id: expenseId },
         data: {
+          ...(data.payerId !== undefined && { payerId: data.payerId }),
           ...(data.amount !== undefined && { amount: data.amount }),
           ...(data.description !== undefined && { description: data.description }),
           ...(data.category !== undefined && { category: data.category }),
@@ -819,6 +855,7 @@ export async function updateExpense(expenseId, data, userId) {
     updatedExpense = await prisma.expense.update({
       where: { id: expenseId },
       data: {
+        ...(data.payerId !== undefined && { payerId: data.payerId }),
         ...(data.amount !== undefined && { amount: data.amount }),
         ...(data.description !== undefined && { description: data.description }),
         ...(data.category !== undefined && { category: data.category }),

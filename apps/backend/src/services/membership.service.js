@@ -409,13 +409,81 @@ export async function rejectInvitation(groupId, userId) {
 }
 
 /**
+ * Why a member cannot exit a group yet, shared by removeMember and leaveGroup.
+ *
+ * @param {string} groupId
+ * @param {string} userId
+ * @returns {Promise<'PENDING_PAYMENTS'|'PENDING_COLLECTIVE'|'NEGATIVE_BALANCE'|null>}
+ */
+async function findOutstandingDebt(groupId, userId) {
+  // 1. PENDING payments the member has sent (unresolved payments)
+  const pendingSent = await prisma.payment.count({
+    where: { groupId, fromUserId: userId, status: 'PENDING', deletedAt: null },
+  });
+
+  if (pendingSent > 0) return 'PENDING_PAYMENTS';
+
+  // Completing an unfinished (PENDING/MISMATCH) collective expense would give
+  // its participants debt after they are gone.
+  const unfinishedCollective = await prisma.expense.count({
+    where: {
+      groupId,
+      splitType: 'COLLECTIVE',
+      isLocked: false,
+      deletedAt: null,
+      participantIds: { has: userId },
+    },
+  });
+
+  if (unfinishedCollective > 0) return 'PENDING_COLLECTIVE';
+
+  // 2. Net balance — negative means the member owes money
+  // Same formula as balance.service.js
+  const expenses = await prisma.expense.findMany({
+    where: { groupId, isLocked: true, deletedAt: null },
+    select: { payerId: true, amount: true, splits: { select: { userId: true, amount: true } } },
+  });
+
+  const payments = await prisma.payment.findMany({
+    where: { groupId, deletedAt: null, status: 'ACCEPTED' },
+    select: { fromUserId: true, toUserId: true, amount: true },
+  });
+
+  let netBalance = 0;
+
+  for (const expense of expenses) {
+    if (expense.payerId === userId) {
+      netBalance += Number(expense.amount);
+    }
+    for (const split of expense.splits) {
+      if (split.userId === userId) {
+        netBalance -= Number(split.amount);
+      }
+    }
+  }
+
+  for (const payment of payments) {
+    if (payment.fromUserId === userId) {
+      netBalance += Number(payment.amount);
+    }
+    if (payment.toUserId === userId) {
+      netBalance -= Number(payment.amount);
+    }
+  }
+
+  // Rounded to cents so float drift does not read as debt.
+  return Math.round(netBalance * 100) < 0 ? 'NEGATIVE_BALANCE' : null;
+}
+
+/**
  * Remove a member (soft-delete: sets status to REMOVED).
  * Only the group owner can remove members. The owner cannot remove themselves.
  *
  * @param {string} groupId
  * @param {string} targetUserId — the member being removed
  * @param {string} requesterId — the user requesting the removal (must be owner)
- * @throws {AppError} NOT_FOUND | FORBIDDEN | CANNOT_REMOVE_OWNER
+ * @throws {AppError} NOT_FOUND | FORBIDDEN | CANNOT_REMOVE_OWNER | CANNOT_REMOVE_WITH_DEBTS |
+ *   PENDING_COLLECTIVE_EXPENSE
  */
 export async function removeMember(groupId, targetUserId, requesterId) {
   const group = await prisma.group.findUnique({ where: { id: groupId } });
@@ -447,6 +515,24 @@ export async function removeMember(groupId, targetUserId, requesterId) {
     throw new AppError('NOT_FOUND', 404, 'Member not found in group');
   }
 
+  const debt = await findOutstandingDebt(groupId, targetUserId);
+
+  if (debt === 'PENDING_COLLECTIVE') {
+    throw new AppError(
+      'PENDING_COLLECTIVE_EXPENSE',
+      400,
+      'Member is part of a pending collective expense; it must be completed or deleted first',
+    );
+  }
+
+  if (debt) {
+    throw new AppError(
+      'CANNOT_REMOVE_WITH_DEBTS',
+      400,
+      'Cannot remove a member with pending debts or payments; settle first',
+    );
+  }
+
   await prisma.groupMember.update({
     where: {
       groupId_userId: { groupId, userId: targetUserId },
@@ -464,7 +550,8 @@ export async function removeMember(groupId, targetUserId, requesterId) {
  *
  * @param {string} groupId
  * @param {string} userId — the user leaving
- * @throws {AppError} NOT_FOUND | CANNOT_LEAVE_AS_OWNER | CANNOT_LEAVE_WITH_DEBTS
+ * @throws {AppError} NOT_FOUND | CANNOT_LEAVE_AS_OWNER | CANNOT_LEAVE_WITH_DEBTS |
+ *   PENDING_COLLECTIVE_EXPENSE
  */
 export async function leaveGroup(groupId, userId) {
   const group = await prisma.group.findUnique({ where: { id: groupId } });
@@ -496,63 +583,23 @@ export async function leaveGroup(groupId, userId) {
     throw new AppError('NOT_FOUND', 404, 'You are not an active member of this group');
   }
 
-  // 1. Check for PENDING payments the user has sent (unresolved payments)
-  const pendingSent = await prisma.payment.count({
-    where: { groupId, fromUserId: userId, status: 'PENDING', deletedAt: null },
-  });
+  const debt = await findOutstandingDebt(groupId, userId);
 
-  if (pendingSent > 0) {
+  if (debt === 'PENDING_COLLECTIVE') {
     throw new AppError(
-      'CANNOT_LEAVE_WITH_DEBTS',
+      'PENDING_COLLECTIVE_EXPENSE',
       400,
-      'Cannot leave group with pending payments; wait for creditor acceptance or delete them',
+      'You are part of a pending collective expense; it must be completed or deleted first',
     );
   }
 
-  // 2. Check net balance — negative balance means member owes money
-  // Compute from expenses and payments (same logic as balance.service.js)
-  const expenses = await prisma.expense.findMany({
-    where: { groupId, deletedAt: null },
-    select: { payerId: true, amount: true, splits: { select: { userId: true, amount: true } } },
-  });
-
-  const payments = await prisma.payment.findMany({
-    where: { groupId, deletedAt: null, status: 'ACCEPTED' },
-    select: { fromUserId: true, toUserId: true, amount: true },
-  });
-
-  let credits = 0;
-  let debits = 0;
-  let paymentsSent = 0;
-  let paymentsReceived = 0;
-
-  for (const expense of expenses) {
-    if (expense.payerId === userId) {
-      credits += Number(expense.amount);
-    }
-    for (const split of expense.splits) {
-      if (split.userId === userId) {
-        debits += Number(split.amount);
-      }
-    }
-  }
-
-  for (const payment of payments) {
-    if (payment.fromUserId === userId) {
-      paymentsSent += Number(payment.amount);
-    }
-    if (payment.toUserId === userId) {
-      paymentsReceived += Number(payment.amount);
-    }
-  }
-
-  const netBalance = credits - debits - paymentsSent + paymentsReceived;
-
-  if (netBalance < 0) {
+  if (debt) {
     throw new AppError(
       'CANNOT_LEAVE_WITH_DEBTS',
       400,
-      'Cannot leave group with pending debts; settle first',
+      debt === 'PENDING_PAYMENTS'
+        ? 'Cannot leave group with pending payments; wait for creditor acceptance or delete them'
+        : 'Cannot leave group with pending debts; settle first',
     );
   }
 

@@ -8,12 +8,12 @@ import { AppError } from '../utils/errors.js';
 //  (not stored) for DYNAMIC mode groups — avoids stale data and race
 //  conditions on concurrent expense/payment edits.
 //
-//  Formula:
+//  Formula (only locked, non-deleted expenses and ACCEPTED payments count):
 //    credits           = SUM(expense.amount WHERE expense.payerId = userId)
 //    debits            = SUM(expenseSplit.amount WHERE expenseSplit.userId = userId)
 //    payments_sent     = SUM(payment.amount WHERE payment.fromUserId = userId)
 //    payments_received = SUM(payment.amount WHERE payment.toUserId = userId)
-//    netBalance = credits - debits - payments_sent + payments_received
+//    netBalance = credits - debits - payments_received + payments_sent
 //
 //  positive netBalance → others owe this user
 //  negative netBalance → this user owes others

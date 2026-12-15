@@ -15,7 +15,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest';
 vi.mock('../../lib/prisma.js');
 
 import prisma from '../../lib/prisma.js';
-import { inviteMember, addPlaceholder, renamePlaceholder, removeMember } from '../membership.service.js';
+import { inviteMember, addPlaceholder, renamePlaceholder, removeMember, leaveGroup } from '../membership.service.js';
 import { AppError } from '../../utils/errors.js';
 
 beforeEach(() => {
@@ -330,6 +330,9 @@ describe('removeMember on a placeholder — REMOVED, User row/history untouched 
     const placeholderId = 'placeholder-1';
     prisma.group.findUnique.mockResolvedValue(ownedGroup());
     prisma.groupMember.findUnique.mockResolvedValue({ groupId, userId: placeholderId, status: 'ACTIVE' });
+    prisma.payment.count.mockResolvedValue(0);
+    prisma.payment.findMany.mockResolvedValue([]);
+    prisma.expense.findMany.mockResolvedValue([]);
 
     await removeMember(groupId, placeholderId, ownerId);
 
@@ -366,5 +369,171 @@ describe('removeMember on a placeholder — REMOVED, User row/history untouched 
       code: 'CANNOT_REMOVE_OWNER',
       status: 400,
     });
+  });
+});
+
+describe('removeMember and leaveGroup — members with debts', () => {
+  const groupId = 'group-1';
+  const ownerId = 'owner-1';
+  const userId = 'u1';
+
+  const expense = (payerId, amount, share) => ({
+    payerId,
+    amount,
+    splits: [{ userId, amount: share }],
+  });
+  const payment = (fromUserId, toUserId, amount) => ({ fromUserId, toUserId, amount });
+
+  function givenHistory({ pending = 0, expenses = [], payments = [] } = {}) {
+    prisma.group.findUnique.mockResolvedValue({ id: groupId, ownerId });
+    prisma.groupMember.findUnique.mockResolvedValue({ groupId, userId, status: 'ACTIVE' });
+    prisma.payment.count.mockResolvedValue(pending);
+    prisma.expense.findMany.mockResolvedValue(expenses);
+    prisma.payment.findMany.mockResolvedValue(payments);
+  }
+
+  it.each([
+    ['has pending sent payments', { pending: 1 }],
+    ['has a negative net balance', { expenses: [expense(ownerId, 100, 50)] }],
+  ])('does not remove a member who %s', async (_name, history) => {
+    givenHistory(history);
+
+    await expect(removeMember(groupId, userId, ownerId)).rejects.toMatchObject({
+      code: 'CANNOT_REMOVE_WITH_DEBTS',
+      status: 400,
+    });
+    expect(prisma.groupMember.update).not.toHaveBeenCalled();
+  });
+
+  const clear = [
+    ['is a creditor', { expenses: [expense(userId, 100, 50)] }],
+    [
+      'paid their debt',
+      { expenses: [expense(ownerId, 100, 50)], payments: [payment(userId, ownerId, 50)] },
+    ],
+    [
+      'was paid back',
+      { expenses: [expense(userId, 100, 50)], payments: [payment(ownerId, userId, 50)] },
+    ],
+    [
+      'is settled despite floating point drift',
+      {
+        expenses: [expense(ownerId, 1, 0.1), expense(ownerId, 1, 0.2)],
+        payments: [payment(userId, ownerId, 0.3)],
+      },
+    ],
+  ];
+
+  it.each(clear)('removes a member who %s', async (_name, history) => {
+    givenHistory(history);
+
+    await removeMember(groupId, userId, ownerId);
+
+    expect(prisma.groupMember.update).toHaveBeenCalled();
+  });
+
+  it.each(clear)('lets a member who %s leave', async (_name, history) => {
+    givenHistory(history);
+
+    await leaveGroup(groupId, userId);
+
+    expect(prisma.groupMember.update).toHaveBeenCalled();
+  });
+
+  it('keeps blocking a debtor from leaving', async () => {
+    givenHistory({ expenses: [expense(ownerId, 100, 50)] });
+
+    await expect(leaveGroup(groupId, userId)).rejects.toMatchObject({
+      code: 'CANNOT_LEAVE_WITH_DEBTS',
+    });
+  });
+});
+
+describe('debt check — only locked expenses count, as in balance.service.js', () => {
+  const groupId = 'group-1';
+  const ownerId = 'owner-1';
+  const userId = 'u1';
+
+  beforeEach(() => {
+    const rows = [
+      { isLocked: true, payerId: ownerId, amount: 50, splits: [{ userId, amount: 50 }] },
+      // A PENDING/MISMATCH collective expense: paid by the debtor, no splits yet.
+      { isLocked: false, payerId: userId, amount: 100, splits: [] },
+    ];
+    prisma.group.findUnique.mockResolvedValue({ id: groupId, ownerId });
+    prisma.groupMember.findUnique.mockResolvedValue({ groupId, userId, status: 'ACTIVE' });
+    prisma.payment.count.mockResolvedValue(0);
+    prisma.payment.findMany.mockResolvedValue([]);
+    prisma.expense.findMany.mockImplementation(async ({ where }) =>
+      rows.filter((r) => where.isLocked === undefined || r.isLocked === where.isLocked),
+    );
+  });
+
+  it.each([
+    ['removeMember', () => removeMember(groupId, userId, ownerId), 'CANNOT_REMOVE_WITH_DEBTS'],
+    ['leaveGroup', () => leaveGroup(groupId, userId), 'CANNOT_LEAVE_WITH_DEBTS'],
+  ])('an unlocked expense gives its payer no credit in %s', async (_name, act, code) => {
+    await expect(act()).rejects.toMatchObject({ code });
+    expect(prisma.groupMember.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('debt check — unfinished COLLECTIVE expenses', () => {
+  const groupId = 'group-1';
+  const ownerId = 'owner-1';
+  const userId = 'u1';
+  const collective = {
+    groupId,
+    splitType: 'COLLECTIVE',
+    isLocked: false,
+    deletedAt: null,
+    participantIds: [ownerId, userId],
+  };
+
+  function given(row) {
+    prisma.group.findUnique.mockResolvedValue({ id: groupId, ownerId });
+    prisma.groupMember.findUnique.mockResolvedValue({ groupId, userId, status: 'ACTIVE' });
+    prisma.payment.count.mockResolvedValue(0);
+    prisma.payment.findMany.mockResolvedValue([]);
+    prisma.expense.findMany.mockResolvedValue([]);
+    prisma.expense.count.mockImplementation(async ({ where }) =>
+      row.groupId === where.groupId &&
+      row.splitType === where.splitType &&
+      row.isLocked === where.isLocked &&
+      row.deletedAt === where.deletedAt &&
+      row.participantIds.includes(where.participantIds.has)
+        ? 1
+        : 0,
+    );
+  }
+
+  const exits = [
+    ['removeMember', () => removeMember(groupId, userId, ownerId)],
+    ['leaveGroup', () => leaveGroup(groupId, userId)],
+  ];
+
+  it.each(exits)('blocks %s for a participant of an unfinished one', async (_name, act) => {
+    given(collective);
+
+    await expect(act()).rejects.toMatchObject({
+      code: 'PENDING_COLLECTIVE_EXPENSE',
+      status: 400,
+      message: expect.stringMatching(/completed or deleted/),
+    });
+    expect(prisma.groupMember.update).not.toHaveBeenCalled();
+  });
+
+  it.each(
+    [
+      ['it is completed', { isLocked: true }],
+      ['it was deleted', { deletedAt: new Date() }],
+      ['they are not a participant', { participantIds: [ownerId] }],
+    ].flatMap(([why, change]) => exits.map(([name, act]) => [name, why, change, act])),
+  )('allows %s when %s', async (_name, _why, change, act) => {
+    given({ ...collective, ...change });
+
+    await act();
+
+    expect(prisma.groupMember.update).toHaveBeenCalled();
   });
 });
