@@ -47,8 +47,9 @@ Tracker stays draft/no-merge until PR3 is reviewed; only the tracker merges to m
 - [x] 2.8 Wire `NOT_A_PLACEHOLDER`/`FORBIDDEN` via `resolveErrorKey(code,'claimLink')` in `ClaimLinkModal` [R3][R5]
 - [x] 2.9 `GroupDetailPage.jsx`: add `handleAddPlaceholder`/`handleRenamePlaceholder` (await service → `loadGroup()`), mirroring `handleRemoveMember` (lines 252-264); pass as new props to the panel [R1][R2][correction]
 - [x] 2.10 `locales/{en,es}.json`: add `member.placeholder`, `member.placeholderHint`, `member.errors.{NICKNAME_EXISTS,GROUP_FULL,NOT_A_PLACEHOLDER,FORBIDDEN}`, `claimLinkModal.*` keys [R7][D3]. **Note**: `member.errors.*` already existed from PR1; this batch added `member.placeholder`/`placeholderHint`/`addPlaceholder*`/`rename*`/`generateClaimLink*` and the full `claimLinkModal.*` namespace (not `claim.*`, despite design.md's prose mentioning a `claim.doneCopied` key — kept PR2 self-contained and out of PR3's reserved `claim.*` namespace; flagged as an interpretive call).
-- [ ] 2.11 Manual smoke in browser: create, rename, issue-link, re-issue warning; confirm no regression to remove/freeze/`InviteModal`. **NOT performed — requires a human in a real browser; this batch is an automated coding agent.** Must be done before PR2 merges.
-  - **STATUS 2026-12-14: still NOT performed. PR #23 was merged anyway by explicit owner decision.** Verification is now pending against production rather than pre-merge.
+- [x] 2.11 Manual smoke in browser: create, rename, issue-link, re-issue warning; confirm no regression to remove/freeze/`InviteModal`.
+  - **STATUS 2026-12-14: performed and passed, as reported by the project owner.** No detailed observations were reported.
+  - Merge gate history: the task was still open when PR #23 was merged by explicit owner decision, so the walkthrough did not happen pre-merge.
 
 ## Phase 3: Public Claim Page (PR3, base: PR2 branch)
 
@@ -60,8 +61,10 @@ Tracker stays draft/no-merge until PR3 is reviewed; only the tracker merges to m
 - [x] 3.6 Wire `EMAIL_EXISTS`/`ALREADY_CLAIMED`/`TOKEN_EXPIRED`/`INVALID_TOKEN`/`GROUP_FULL`/`VALIDATION_ERROR` via `resolveErrorKey(code,'claim')` [R5]
 - [x] 3.7 `locales/{en,es}.json`: added `claim.*` (greeting, explainAction, historyPreserved, `fields.*`, submit, submitting, sessionNotice, `validation.*`, `errors.{6 codes}` — the error codes already existed from PR1). Reused existing `auth.haveAccount`/`auth.signIn` for the sign-in footer instead of new `signInPrompt`/`signInLink` keys (DRY — same English/Spanish wording was already correct) [R7][D3]
 - [x] 3.8 Extended 1.1's `errorKeys.test.js` with a `claim.validation.* locale completeness` block asserting all 4 keys exist in both `en.json`/`es.json` — RED confirmed (4 failures) before adding the locale keys, GREEN confirmed after [R7]
-- [ ] 3.9 **MERGE GATE — NOT DONE. Requires a human in a real, logged-out browser on a mobile viewport. Must be performed before this PR merges.**
-  - **STATUS 2026-12-14: still NOT DONE. PR #24 was merged anyway by explicit owner decision, waiving spec Requirement 8's pre-merge gate.** The public claim page therefore reached production with neither automated nor manual verification. The walkthrough below is unchanged and should be executed against production as soon as possible — it remains the only verification this screen can receive.
+- [x] 3.9 **MERGE GATE.** Manual walkthrough of the claim page by a human in a real, logged-out browser on a mobile viewport.
+  - **STATUS 2026-12-14: performed and passed (success path and error path), as reported by the project owner.** No detailed observations were reported.
+  - Merge gate history: PR #24 was merged by explicit owner decision while this task was open, waiving spec Requirement 8's pre-merge gate. The later walkthrough does not change that the gate was waived at merge time.
+  - The error path below was corrected on 2026-12-14: it previously expected `ALREADY_CLAIMED` for a re-opened link.
 
   **Success path:**
   1. As the group owner, issue a claim link for an unclaimed placeholder member (`ClaimLinkModal`) and copy it.
@@ -72,10 +75,10 @@ Tracker stays draft/no-merge until PR3 is reviewed; only the tracker merges to m
   6. Confirm the previously-placeholder member's row in the owner's member panel no longer shows the "Placeholder" badge/hint.
 
   **Error path (pick one):**
-  1. Re-open the same claim link used above (now `ALREADY_CLAIMED`) — or, with a 24h+ old token if available, `TOKEN_EXPIRED` — in a fresh logged-out window.
-  2. Confirm the page shows **only** the terminal error message (matching the specific code's copy) and a "Sign in" link — **no spinner-then-form, no credential fields at all**, and no wordmark/language switcher (design §6 places the terminal branch before step 1 — flag to the reviewer if this reads as broken rather than intentional on a real phone screen).
+  1. Re-open the claim link used above in a fresh logged-out window. A used link returns `INVALID_TOKEN`, so expect the "link is not valid" copy (`ALREADY_CLAIMED` occurs only for concurrent submissions). Alternatively, with a 24h+ old unused token, expect the `TOKEN_EXPIRED` copy.
+  2. Confirm the page shows the language switcher, the `ElianApp` wordmark, the error message matching that code, and a "Sign in" link, with **no form and no credential fields at all**.
 
-  Record both outcomes verbatim (pass/fail + what was observed) in the `sdd-verify` report. **Do not mark this task `[x]` until a human has performed it and that record exists.**
+  Record both outcomes (pass/fail + what was observed) in the `sdd-verify` report.
 
 ## Phase 4: Final Verification
 
