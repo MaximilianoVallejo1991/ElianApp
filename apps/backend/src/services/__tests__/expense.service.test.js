@@ -326,10 +326,7 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
     );
   });
 
-  it('(Bug 1 regression) does NOT resurrect a PERCENTAGE split for a member who has since left the group', async () => {
-    // PERCENTAGE expense A:60%/B:40%; B later leaves the group; a
-    // `PUT { amount: 200 }` (no splits) must reject instead of silently
-    // reconstructing B's stale 40% from the persisted ExpenseSplit row.
+  it('keeps the share of a participant who has since left when the amount changes (PERCENTAGE)', async () => {
     prisma.expense.findUnique.mockResolvedValue({
       ...baseExisting,
       amount: 100,
@@ -342,11 +339,14 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
     ]);
     // Only u1 is still an active member — u2 left the group.
     prisma.groupMember.findMany.mockResolvedValue([{ userId: 'u1' }]);
+    prisma.expense.update.mockResolvedValue({ id: expenseId });
 
-    await expect(updateExpense(expenseId, { amount: 200 }, userId)).rejects.toMatchObject({
-      status: 400,
-    });
-    expect(prisma.expense.update).not.toHaveBeenCalled();
+    await updateExpense(expenseId, { amount: 200 }, userId);
+
+    expect(prisma.expense.update.mock.calls[0][0].data.splits.create).toEqual([
+      { userId: 'u1', amount: 120, percentage: 60 },
+      { userId: 'u2', amount: 80, percentage: 40 },
+    ]);
   });
 
   it('does not fall back when data.splits is explicitly provided alongside a new amount', async () => {
@@ -368,7 +368,6 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
       userId,
     );
 
-    expect(prisma.expenseSplit.findMany).not.toHaveBeenCalled();
     expect(prisma.expense.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -455,7 +454,7 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
     );
   });
 
-  it('(Bug 2 regression) rejects an EQUAL partial update when every original participant has since left the group', async () => {
+  it('keeps the original EQUAL participants on an amount change even if all of them have left', async () => {
     prisma.expense.findUnique.mockResolvedValue({
       ...baseExisting,
       amount: 100,
@@ -466,14 +465,15 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
       { userId: 'u1', amount: 50, percentage: null },
       { userId: 'u2', amount: 50, percentage: null },
     ]);
-    // Neither original participant is active anymore.
     prisma.groupMember.findMany.mockResolvedValue([{ userId: 'u3' }]);
+    prisma.expense.update.mockResolvedValue({ id: expenseId });
 
-    await expect(updateExpense(expenseId, { amount: 300 }, userId)).rejects.toMatchObject({
-      code: 'INVALID_PARTICIPANTS',
-      status: 400,
-    });
-    expect(prisma.expense.update).not.toHaveBeenCalled();
+    await updateExpense(expenseId, { amount: 300 }, userId);
+
+    expect(prisma.expense.update.mock.calls[0][0].data.splits.create).toEqual([
+      { userId: 'u1', amount: 150, percentage: null },
+      { userId: 'u2', amount: 150, percentage: null },
+    ]);
   });
 
   it('(Bug 3 regression) does NOT query persisted ExpenseSplit rows for a COLLECTIVE partial update', async () => {
@@ -624,12 +624,7 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
     );
   });
 
-  it('(Third addendum — Fix 2) skips the expenseSplit.findMany reconstruction query entirely for an EQUAL update with an explicit, non-empty participantIds', async () => {
-    // EQUAL expense currently split u1/u2. Supplying an explicit, non-empty
-    // participantIds (no `splits` in the body — EQUAL ignores splits
-    // content anyway) must NOT trigger the expenseSplit.findMany +
-    // getActiveMemberIds reconstruction query pair: that pair exists only to
-    // rebuild membership/content the caller already supplied directly.
+  it('splits an EQUAL expense among an explicit, non-empty participantIds', async () => {
     prisma.expense.findUnique.mockResolvedValue({
       ...baseExisting,
       amount: 100,
@@ -645,7 +640,6 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
 
     await updateExpense(expenseId, { participantIds: ['u1', 'u3'] }, userId);
 
-    expect(prisma.expenseSplit.findMany).not.toHaveBeenCalled();
     expect(prisma.expense.update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -660,12 +654,7 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
     );
   });
 
-  it('(Second addendum verification) an explicit participantIds matching the persisted PERCENTAGE splits round-trips unchanged — computeSplits re-filtering by the same participantIds is a no-op intersection', async () => {
-    // Guards against double-filtering regressions: updateExpense already
-    // scopes the reconstructed `splits` input to effectiveParticipantIds
-    // before calling computeSplits, and computeSplits' PERCENTAGE branch
-    // independently re-filters by the same participantIds. When both sets
-    // match exactly, the second filter must be a no-op, not a reduction.
+  it('leaves the split rows alone when participantIds matches the persisted PERCENTAGE splits', async () => {
     prisma.expense.findUnique.mockResolvedValue({
       ...baseExisting,
       amount: 100,
@@ -682,21 +671,11 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
 
     await updateExpense(expenseId, { participantIds: ['u1', 'u2'] }, userId);
 
-    expect(prisma.expense.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          splits: {
-            create: [
-              { userId: 'u1', amount: 60, percentage: 60 },
-              { userId: 'u2', amount: 40, percentage: 40 },
-            ],
-          },
-        }),
-      }),
-    );
+    expect(prisma.expenseSplit.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.expense.update.mock.calls[0][0].data.splits).toBeUndefined();
   });
 
-  it('(item 4, ADR-16 exception) PUT { amount } on an EQUAL expense succeeds when a persisted split still references a member who has since left the group — reconstruction already excludes them before any membership validation runs', async () => {
+  it('PUT { amount } on an EQUAL expense keeps a participant who has since left the group', async () => {
     prisma.expense.findUnique.mockResolvedValue({
       ...baseExisting,
       amount: 100,
@@ -709,18 +688,14 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
     ]);
     // u2 has left the group — only u1 remains active.
     prisma.groupMember.findMany.mockResolvedValue([{ userId: 'u1' }]);
-    prisma.expenseSplit.deleteMany.mockResolvedValue({ count: 2 });
     prisma.expense.update.mockResolvedValue({ id: expenseId });
 
     await updateExpense(expenseId, { amount: 200 }, userId);
 
-    expect(prisma.expense.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          splits: { create: [{ userId: 'u1', amount: 200, percentage: null }] },
-        }),
-      }),
-    );
+    expect(prisma.expense.update.mock.calls[0][0].data.splits.create).toEqual([
+      { userId: 'u1', amount: 100, percentage: null },
+      { userId: 'u2', amount: 100, percentage: null },
+    ]);
   });
 
   it('(item 5) PUT { amount, splits: [] } on a PERCENTAGE expense reconstructs from persisted splits instead of failing closed with INVALID_SPLITS', async () => {
@@ -754,5 +729,235 @@ describe('updateExpense — partial-update splits fallback (Fix A companion)', (
         }),
       }),
     );
+  });
+});
+
+describe('updateExpense — changing the payer', () => {
+  const userId = 'payer-1';
+  const existing = {
+    id: 'expense-1',
+    groupId: 'group-1',
+    payerId: userId,
+    createdById: userId,
+    deletedAt: null,
+    amount: 100,
+    splitType: 'EQUAL',
+  };
+  const active = { status: 'ACTIVE', isFrozen: false };
+
+  beforeEach(() => {
+    prisma.expense.findUnique.mockResolvedValue(existing);
+    prisma.group.findUnique.mockResolvedValue({ ownerId: 'owner-1' });
+    prisma.groupMember.findUnique.mockResolvedValue(active);
+    prisma.groupMember.findMany.mockResolvedValue([{ userId: 'u1' }, { userId: 'u2' }]);
+    prisma.expense.update.mockResolvedValue({ id: 'expense-1' });
+  });
+
+  const savedData = () => prisma.expense.update.mock.calls[0][0].data;
+
+  it.each([
+    ['splits are recalculated', { amount: 200, participantIds: ['u1', 'u2'] }],
+    ['only metadata changes', { description: 'Lunch' }],
+  ])('saves the new payer when %s', async (_name, data) => {
+    await updateExpense('expense-1', { ...data, payerId: 'u2' }, userId);
+
+    expect(savedData().payerId).toBe('u2');
+  });
+
+  it.each([
+    ['is not a group member', null, 'NOT_MEMBER'],
+    ['has left the group', { status: 'LEFT', isFrozen: false }, 'NOT_MEMBER'],
+    ['is frozen', { status: 'ACTIVE', isFrozen: true }, 'MEMBER_FROZEN'],
+  ])('rejects a new payer who %s', async (_name, membership, code) => {
+    prisma.groupMember.findUnique.mockResolvedValue(membership);
+
+    await expect(updateExpense('expense-1', { payerId: 'u2' }, userId)).rejects.toMatchObject({ code });
+    expect(prisma.expense.update).not.toHaveBeenCalled();
+  });
+
+  it('does not re-validate an unchanged payer who has since left or been frozen', async () => {
+    prisma.groupMember.findUnique.mockResolvedValue({ status: 'LEFT', isFrozen: true });
+
+    await updateExpense('expense-1', { description: 'Lunch', payerId: userId }, userId);
+
+    expect(savedData().description).toBe('Lunch');
+    expect(prisma.groupMember.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('updateExpense — a participant leaving never changes existing splits', () => {
+  const userId = 'payer-1';
+
+  // u2 has left the group; the expense was split between u1 and u2.
+  function givenExpense(overrides = {}, splits = [
+    { userId: 'u1', amount: 50, percentage: null },
+    { userId: 'u2', amount: 50, percentage: null },
+  ]) {
+    prisma.expense.findUnique.mockResolvedValue({
+      id: 'expense-1',
+      groupId: 'group-1',
+      payerId: userId,
+      createdById: userId,
+      deletedAt: null,
+      amount: 100,
+      splitType: 'EQUAL',
+      sharedCosts: 0,
+      participantIds: [],
+      ...overrides,
+    });
+    prisma.group.findUnique.mockResolvedValue({ ownerId: 'owner-1' });
+    prisma.groupMember.findUnique.mockResolvedValue({ status: 'ACTIVE', isFrozen: false });
+    prisma.groupMember.findMany.mockResolvedValue([{ userId: 'u1' }, { userId: 'u3' }]);
+    prisma.expenseSplit.findMany.mockResolvedValue(splits);
+    prisma.expense.update.mockResolvedValue({ id: 'expense-1' });
+  }
+
+  const percentageSplits = [
+    { userId: 'u1', amount: 70, percentage: 70 },
+    { userId: 'u2', amount: 30, percentage: 30 },
+  ];
+  const savedData = () => prisma.expense.update.mock.calls[0][0].data;
+
+  // The full body the edit form sends.
+  const equalForm = (overrides) => ({
+    amount: 100,
+    description: 'Lunch',
+    category: 'DRINKS',
+    payerId: 'u3',
+    date: '2026-12-11T00:00:00.000Z',
+    splitType: 'EQUAL',
+    participantIds: ['u2', 'u1'],
+    splits: [{ userId: 'u2' }, { userId: 'u1' }],
+    ...overrides,
+  });
+  const percentageForm = (u1, u2) => ({
+    amount: 100,
+    splitType: 'PERCENTAGE',
+    participantIds: ['u1', 'u2'],
+    splits: [
+      { userId: 'u1', percentage: u1 },
+      { userId: 'u2', percentage: u2 },
+    ],
+  });
+
+  it.each([
+    ['an EQUAL expense', {}, undefined, equalForm()],
+    ['a PERCENTAGE expense', { splitType: 'PERCENTAGE' }, percentageSplits, percentageForm(70, 30)],
+    [
+      'a COLLECTIVE expense',
+      { splitType: 'COLLECTIVE', participantIds: ['u1', 'u2'], sharedCosts: 10 },
+      [],
+      {
+        amount: 100,
+        description: 'Lunch',
+        splitType: 'COLLECTIVE',
+        sharedCosts: 10,
+        participantIds: ['u1', 'u2'],
+      },
+    ],
+  ])('leaves the split rows of %s untouched when nothing split-related changes', async (_n, existing, splits, data) => {
+    givenExpense(existing, splits);
+
+    await updateExpense('expense-1', data, userId);
+
+    expect(prisma.expenseSplit.deleteMany).not.toHaveBeenCalled();
+    expect(savedData().splits).toBeUndefined();
+  });
+
+  it('accepts a departed participant already on the expense when the amount changes', async () => {
+    givenExpense();
+
+    await updateExpense('expense-1', equalForm({ amount: 300, participantIds: ['u1', 'u2'] }), userId);
+
+    expect(savedData().splits.create).toEqual([
+      { userId: 'u1', amount: 150, percentage: null },
+      { userId: 'u2', amount: 150, percentage: null },
+    ]);
+  });
+
+  it('accepts new percentages for a departed participant already on the expense', async () => {
+    givenExpense({ splitType: 'PERCENTAGE' }, percentageSplits);
+
+    await updateExpense('expense-1', percentageForm(50, 50), userId);
+
+    expect(savedData().splits.create).toEqual([
+      { userId: 'u1', amount: 50, percentage: 50 },
+      { userId: 'u2', amount: 50, percentage: 50 },
+    ]);
+  });
+
+  it.each([
+    ['EQUAL', { participantIds: ['u1', 'gone'] }],
+    [
+      'PERCENTAGE',
+      {
+        splitType: 'PERCENTAGE',
+        splits: [
+          { userId: 'u1', percentage: 50 },
+          { userId: 'gone', percentage: 50 },
+        ],
+      },
+    ],
+  ])('still rejects a departed user who was not on the expense (%s)', async (_type, data) => {
+    givenExpense();
+
+    await expect(updateExpense('expense-1', data, userId)).rejects.toMatchObject({
+      code: 'INVALID_PARTICIPANTS',
+    });
+    expect(prisma.expense.update).not.toHaveBeenCalled();
+  });
+});
+
+describe('updateExpense — payer change on a closed group or period', () => {
+  const userId = 'payer-1';
+
+  function given({ groupStatus = 'ACTIVE', balanceMode = 'STATIC', periodStatus = 'OPEN' } = {}) {
+    prisma.expense.findUnique.mockResolvedValue({
+      id: 'expense-1',
+      groupId: 'group-1',
+      periodId: 'period-1',
+      payerId: userId,
+      createdById: userId,
+      deletedAt: null,
+      amount: 100,
+      splitType: 'EQUAL',
+    });
+    prisma.group.findUnique.mockResolvedValue({ ownerId: 'owner-1', balanceMode, status: groupStatus });
+    prisma.period.findUnique.mockResolvedValue({ id: 'period-1', status: periodStatus });
+    prisma.groupMember.findUnique.mockResolvedValue({ status: 'ACTIVE', isFrozen: false });
+    prisma.expense.update.mockResolvedValue({ id: 'expense-1' });
+  }
+
+  const changePayer = () => updateExpense('expense-1', { payerId: 'u2' }, userId);
+
+  it.each([
+    ['the group is permanently closed', { groupStatus: 'CLOSED' }, 'GROUP_CLOSED', 403],
+    ['the period is closing', { periodStatus: 'CLOSING' }, 'PERIOD_FROZEN', 409],
+    ['the period is closed', { periodStatus: 'CLOSED' }, 'PERIOD_FROZEN', 409],
+    ['the period is final', { periodStatus: 'FINAL' }, 'PERIOD_FROZEN', 409],
+  ])('rejects it when %s', async (_name, state, code, status) => {
+    given(state);
+
+    await expect(changePayer()).rejects.toMatchObject({ code, status });
+    expect(prisma.expense.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the period is open', {}],
+    ['the group is DYNAMIC', { balanceMode: 'DYNAMIC', periodStatus: 'CLOSED' }],
+  ])('allows it when %s', async (_name, state) => {
+    given(state);
+
+    await changePayer();
+
+    expect(prisma.expense.update.mock.calls[0][0].data.payerId).toBe('u2');
+  });
+
+  it('leaves edits that keep the payer as they were', async () => {
+    given({ groupStatus: 'CLOSED', periodStatus: 'CLOSED' });
+
+    await updateExpense('expense-1', { payerId: userId, description: 'Lunch' }, userId);
+
+    expect(prisma.expense.update).toHaveBeenCalled();
   });
 });

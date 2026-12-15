@@ -38,6 +38,7 @@ import {
 import { useAuth } from '../hooks/useAuth';
 import { computeSettlements } from '../utils/settlements';
 import { isPaymentAcceptanceActive } from '../utils/payments';
+import { resolveErrorKey } from '../utils/errorKeys';
 import { canEditExpense, canDeleteExpense, canUnlockExpense } from '../utils/expensePermissions';
 import ExpenseForm from '../components/ExpenseForm';
 import PaymentForm from '../components/PaymentForm';
@@ -69,12 +70,15 @@ function formatCurrency(amount, currency = 'USD') {
   }).format(num || 0);
 }
 
-function formatDate(dateStr) {
+// Pass 'UTC' for calendar dates (expense.date); real instants use local time.
+function formatDate(dateStr, timeZone) {
   const d = new Date(dateStr);
+  const year = timeZone === 'UTC' ? d.getUTCFullYear() : d.getFullYear();
   return d.toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
-    year: d.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined,
+    year: year !== new Date().getFullYear() ? 'numeric' : undefined,
+    timeZone,
   });
 }
 
@@ -281,7 +285,8 @@ export default function GroupDetailPage() {
       await membershipService.leave(id);
       navigate('/groups', { replace: true });
     } catch (err) {
-      alert(err.message || 'Failed to leave group.');
+      const key = resolveErrorKey(err.code, 'memberLeave');
+      alert(key === 'common.errorUnknown' ? err.message || 'Failed to leave group.' : t(key));
     } finally {
       setShowLeaveGroupConfirm(false);
     }
@@ -440,6 +445,20 @@ export default function GroupDetailPage() {
   const members = group.members || [];
   const currency = group.currency || 'USD';
   const currentUserId = currentUser?.id;
+
+  // Every user the page has data for, including people who have left the group.
+  const knownUsers = Object.fromEntries(
+    [
+      ...[...(group.expenses || []), ...expenses].flatMap((e) => [
+        e.payer,
+        e.createdBy,
+        ...[...(e.splits || []), ...(e.items || [])].map((r) => r.user),
+      ]),
+      ...[...(group.payments || []), ...payments].flatMap((p) => [p.fromUser, p.toUser]),
+    ]
+      .filter(Boolean)
+      .map((user) => [user.id, user]),
+  );
 
   // Build a userId → balance map for quick lookup
   const balanceByUser = {};
@@ -1147,7 +1166,7 @@ export default function GroupDetailPage() {
                             </span>
                           </span>
                           <span className="text-text-muted">·</span>
-                          <span className="text-text-muted">{formatDate(expense.date || expense.createdAt)}</span>
+                          <span className="text-text-muted">{expense.date ? formatDate(expense.date, 'UTC') : formatDate(expense.createdAt)}</span>
                         </div>
                       </div>
                       <div className="flex flex-shrink-0 flex-col items-end gap-1">
@@ -1378,6 +1397,7 @@ export default function GroupDetailPage() {
           currentUserId={currentUserId}
           editMode={!!editingExpense}
           initialData={editingExpense}
+          knownUsers={knownUsers}
           onSuccess={loadGroup}
           onClose={() => {
             setShowExpenseForm(false);
