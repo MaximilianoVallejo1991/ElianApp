@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import {
   XMarkIcon,
   CurrencyDollarIcon,
@@ -9,6 +9,8 @@ import { useTranslation } from 'react-i18next';
 import { expenseService } from '../services/api';
 
 const CATEGORIES = ['FOOD', 'DRINKS', 'TRANSPORT', 'HOUSING', 'ENTERTAINMENT', 'GIFTS', 'OTHER'];
+
+const today = () => new Date().toLocaleDateString('en-CA');
 
 const SPLIT_TYPES = [
   { value: 'EQUAL', label: 'Equal' },
@@ -36,6 +38,7 @@ const SPLIT_TYPES = [
  *   onClose      — close the modal
  *   editMode     — (optional) boolean, true for edit mode
  *   initialData  — (optional) expense object to pre-fill in edit mode
+ *   knownUsers   — (optional) userId → user, to name people who left the group
  */
 export default function ExpenseForm({
   groupId,
@@ -46,19 +49,30 @@ export default function ExpenseForm({
   onClose,
   editMode = false,
   initialData = null,
+  knownUsers = {},
 }) {
   const { t } = useTranslation();
 
   // ------------------------------------------------------------------
   // Base form state (Step 1)
   // ------------------------------------------------------------------
-  const [description, setDescription] = useState('');
-  const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState('FOOD');
-  const [payerId, setPayerId] = useState(currentUserId || '');
-  const [splitType, setSplitType] = useState('EQUAL');
-  const [splits, setSplits] = useState([]);
-  const [date, setDate] = useState(new Date().toLocaleDateString('en-CA'));
+  // The form is mounted anew on every open, so the saved expense is only needed
+  // for the initial state.
+  const saved = editMode ? initialData : null;
+  const [description, setDescription] = useState(saved?.description || '');
+  const [amount, setAmount] = useState(String(saved?.amount || ''));
+  const [category, setCategory] = useState(saved?.category || 'FOOD');
+  const [payerId, setPayerId] = useState(saved?.payerId || currentUserId || '');
+  const [splitType, setSplitType] = useState(saved?.splitType || 'EQUAL');
+  const [percentages, setPercentages] = useState(() =>
+    Object.fromEntries((saved?.splits || []).map((s) => [s.userId, String(s.percentage ?? '')])),
+  );
+  // The expense date is a calendar date stored as UTC midnight.
+  const [date, setDate] = useState(() =>
+    saved?.date
+      ? new Date(saved.date).toISOString().slice(0, 10)
+      : today(),
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -71,10 +85,40 @@ export default function ExpenseForm({
   const [collSubStep, setCollSubStep] = useState('configure'); // 'configure' | 'confirm'
 
   // COLLECTIVE-specific state
-  const [sharedCosts, setSharedCosts] = useState('');
-  const [selectedParticipantIds, setSelectedParticipantIds] = useState(
-    members.map((m) => m.userId),
+  const [sharedCosts, setSharedCosts] = useState(String(saved?.sharedCosts || ''));
+
+  // Only COLLECTIVE persists participantIds; the other types keep them as splits.
+  const savedIds =
+    saved?.splitType === 'COLLECTIVE'
+      ? saved.participantIds
+      : saved?.splits?.map((s) => s.userId);
+
+  // Someone who left the group stays on the expenses they were already part of.
+  const isMember = (userId) => members.some((m) => m.userId === userId);
+  const departedMember = (userId) => ({
+    userId,
+    departed: true,
+    user:
+      (userId === saved.payerId && saved.payer) ||
+      [...(saved.splits || []), ...(saved.items || [])].find((r) => r.userId === userId)?.user ||
+      knownUsers[userId],
+  });
+  const participants = [
+    ...members,
+    ...(savedIds || []).filter((id) => !isMember(id)).map(departedMember),
+  ];
+  const payerOptions =
+    saved?.payerId && !isMember(saved.payerId)
+      ? [departedMember(saved.payerId), ...members]
+      : members;
+
+  const [selectedParticipantIds, setSelectedParticipantIds] = useState(() =>
+    participants.map((m) => m.userId).filter((id) => !savedIds || savedIds.includes(id)),
   );
+
+  const splits = participants
+    .filter((m) => selectedParticipantIds.includes(m.userId))
+    .map((m) => ({ userId: m.userId, percentage: percentages[m.userId] ?? '' }));
 
   // ------------------------------------------------------------------
   // Derived data
@@ -88,96 +132,48 @@ export default function ExpenseForm({
   }, [parsedAmount, selectedParticipantIds.length]);
 
   /** Sum of split percentages (client-side preview only). */
-  const percentageSum = useMemo(() => {
-    return splits.reduce((sum, s) => sum + (parseFloat(s.percentage) || 0), 0);
-  }, [splits]);
-
-  // Initialize / reset splits when splitType or members change
-  useEffect(() => {
-    if (splitType === 'EQUAL') {
-      setSplits([]);
-      return;
-    }
-    // PERCENTAGE: only initialize splits for selected participants
-    setSplits(
-      members
-        .filter((m) => selectedParticipantIds.includes(m.userId))
-        .map((m) => ({
-          userId: m.userId,
-          amount: '',
-          percentage: '',
-        })),
-    );
-  }, [splitType, members, selectedParticipantIds]);
-
-  // Reset wizard + COLLECTIVE state when splitType changes
-  useEffect(() => {
-    setWizardStep(1);
-    setError('');
-    if (splitType === 'COLLECTIVE') {
-      setSharedCosts('');
-      setSelectedParticipantIds(members.map((m) => m.userId));
-      setCollSubStep('configure');
-    } else {
-      // EQUAL and PERCENTAGE: initialize participants to all members
-      setSelectedParticipantIds(members.map((m) => m.userId));
-    }
-  }, [splitType, members]);
-
-  // Pre-fill form fields when in edit mode
-  useEffect(() => {
-    if (!editMode || !initialData) return;
-
-    setDescription(initialData.description || '');
-    setAmount(String(initialData.amount || ''));
-    setCategory(initialData.category || 'FOOD');
-    setPayerId(initialData.payerId || currentUserId || '');
-    setSplitType(initialData.splitType || 'EQUAL');
-    setDate(
-      initialData.date
-        ? new Date(initialData.date).toLocaleDateString('en-CA')
-        : new Date().toLocaleDateString('en-CA'),
-    );
-
-    if (initialData.splitType === 'COLLECTIVE') {
-      setSharedCosts(String(initialData.sharedCosts || ''));
-      setSelectedParticipantIds(initialData.participantIds || members.map((m) => m.userId));
-      setCollSubStep('configure');
-    } else {
-      setSelectedParticipantIds(initialData.participantIds || members.map((m) => m.userId));
-    }
-  }, [editMode, initialData, members, currentUserId]);
+  const percentageSum = splits.reduce((sum, s) => sum + (parseFloat(s.percentage) || 0), 0);
 
   // ------------------------------------------------------------------
   // Split input handlers
   // ------------------------------------------------------------------
 
-  const handleSplitChange = (index, field, value) => {
-    setSplits((prev) => {
-      const next = [...prev];
-      next[index] = { ...next[index], [field]: value };
-      return next;
-    });
+  const handlePercentageChange = (userId, value) => {
+    setPercentages((prev) => ({ ...prev, [userId]: value }));
   };
 
   // ------------------------------------------------------------------
-  // COLLECTIVE participant handlers
+  // Participant handlers
   // ------------------------------------------------------------------
 
+  // A new participant set starts with blank percentages.
+  const changeParticipants = (ids) => {
+    setSelectedParticipantIds(ids);
+    setPercentages({});
+  };
+
   const toggleCollectiveParticipant = (userId) => {
-    setSelectedParticipantIds((prev) =>
-      prev.includes(userId)
-        ? prev.filter((id) => id !== userId)
-        : [...prev, userId],
+    changeParticipants(
+      selectedParticipantIds.includes(userId)
+        ? selectedParticipantIds.filter((id) => id !== userId)
+        : [...selectedParticipantIds, userId],
     );
   };
 
   const toggleAllCollectiveParticipants = () => {
-    if (selectedParticipantIds.length === members.length) {
-      setSelectedParticipantIds([]);
-    } else {
-      setSelectedParticipantIds(members.map((m) => m.userId));
-    }
+    changeParticipants(
+      selectedParticipantIds.length === participants.length
+        ? []
+        : participants.map((m) => m.userId),
+    );
+  };
+
+  const handleSplitTypeChange = (value) => {
+    setSplitType(value);
+    setError('');
+    setSharedCosts('');
+    setCollSubStep('configure');
+    changeParticipants(participants.map((m) => m.userId));
   };
 
   // ------------------------------------------------------------------
@@ -281,7 +277,7 @@ const validateStep2 = () => {
           splitType: 'COLLECTIVE',
           sharedCosts: parseFloat(sharedCosts) || 0,
           participantIds: selectedParticipantIds,
-          ...(date && { date: new Date(date).toISOString() }),
+          date: new Date(date || today()).toISOString(),
         };
 
         if (editMode && initialData?.id) {
@@ -297,7 +293,7 @@ const validateStep2 = () => {
           payerId,
           splitType,
           participantIds: selectedParticipantIds,
-          ...(date && { date: new Date(date).toISOString() }),
+          date: new Date(date || today()).toISOString(),
           splits:
             splitType === 'EQUAL'
               ? selectedParticipantIds.map((uid) => ({ userId: uid }))
@@ -327,8 +323,13 @@ const validateStep2 = () => {
   // Helpers
   // ------------------------------------------------------------------
 
-  const memberName = (m) =>
-    m.user?.nickName || m.user?.email || m.userId;
+  const memberName = (m) => {
+    const name = m.user?.nickName || m.user?.email;
+    if (!m.departed) return name || m.userId;
+    return name
+      ? t('expense.departedMember', { name, interpolation: { escapeValue: false } })
+      : t('expense.formerMember');
+  };
 
   const formatCurrency = (value) =>
     new Intl.NumberFormat('en-US', {
@@ -489,7 +490,7 @@ const validateStep2 = () => {
                   onChange={(e) => setPayerId(e.target.value)}
                   className="w-full cursor-pointer rounded-lg border border-border bg-white px-4 py-3 text-text transition-colors duration-200 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
                 >
-                  {members.map((m) => (
+                  {payerOptions.map((m) => (
                     <option key={m.userId} value={m.userId}>
                       {memberName(m)}
                       {m.userId === currentUserId ? ` (${t('common.you')})` : ''}
@@ -506,9 +507,7 @@ const validateStep2 = () => {
                 <select
                   id="expense-split-type"
                   value={splitType}
-                  onChange={(e) => {
-                    setSplitType(e.target.value);
-                  }}
+                  onChange={(e) => handleSplitTypeChange(e.target.value)}
                   className="w-full cursor-pointer rounded-lg border border-border bg-white px-4 py-3 text-text transition-colors duration-200 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20"
                 >
                   {SPLIT_TYPES.map((st) => {
@@ -559,11 +558,11 @@ const validateStep2 = () => {
                       onClick={toggleAllCollectiveParticipants}
                       className="cursor-pointer rounded px-1.5 py-0.5 text-xs font-medium text-secondary transition-colors duration-200 hover:text-secondary/80 focus:outline-none focus:ring-2 focus:ring-secondary/30"
                     >
-                      {selectedParticipantIds.length === members.length ? t('expense.deselectAll') : t('expense.selectAll')}
+                      {selectedParticipantIds.length === participants.length ? t('expense.deselectAll') : t('expense.selectAll')}
                     </button>
                   </div>
                   <div className="max-h-48 space-y-1 overflow-y-auto">
-                    {members.map((m) => {
+                    {participants.map((m) => {
                       const checked = selectedParticipantIds.includes(m.userId);
                       return (
                         <label
@@ -626,9 +625,9 @@ const validateStep2 = () => {
                       Total: {percentageSum}%
                     </p>
                   </div>
-                  {members
+                  {participants
                     .filter((m) => selectedParticipantIds.includes(m.userId))
-                    .map((m, i) => (
+                    .map((m) => (
                       <div key={m.userId} className="flex items-center gap-3">
                         <div className="flex min-w-0 flex-1 items-center gap-2">
                           <UserIcon className="h-4 w-4 flex-shrink-0 text-text-muted" aria-hidden="true" />
@@ -645,8 +644,8 @@ const validateStep2 = () => {
                             max="100"
                             step="0.01"
                             placeholder="0"
-                            value={splits[i]?.percentage || ''}
-                            onChange={(e) => handleSplitChange(i, 'percentage', e.target.value)}
+                            value={percentages[m.userId] || ''}
+                            onChange={(e) => handlePercentageChange(m.userId, e.target.value)}
                             className="w-full rounded-lg border border-border bg-white py-2 pl-3 pr-8 text-right text-sm text-text transition-colors duration-200 placeholder:text-text-muted/50 focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/20 [!&::-webkit-outer-spin-button]:appearance-none [&_input[type=number]]:-moz-appearance:textfield [&_input[type=number]]::outer-spin-button:appearance-none [&_input[type=number]]::inner-spin-button:appearance-none"
                           />
                           <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-text-muted">
@@ -727,11 +726,11 @@ const validateStep2 = () => {
                             onClick={toggleAllCollectiveParticipants}
                             className="cursor-pointer text-xs font-medium text-secondary transition-colors duration-200 hover:text-secondary/80 focus:outline-none focus:ring-2 focus:ring-secondary/30 rounded px-1.5 py-0.5"
                           >
-                            {selectedParticipantIds.length === members.length ? t('expense.deselectAll') : t('expense.selectAll')}
+                            {selectedParticipantIds.length === participants.length ? t('expense.deselectAll') : t('expense.selectAll')}
                           </button>
                         </div>
                         <div className="max-h-48 space-y-1 overflow-y-auto">
-                          {members.map((m) => {
+                          {participants.map((m) => {
                             const checked = selectedParticipantIds.includes(m.userId);
                             return (
                               <label
@@ -815,7 +814,7 @@ const validateStep2 = () => {
                           <div className="flex justify-between">
                             <span className="text-text-muted">{t('expense.paidBy')}</span>
                             <span className="font-medium text-text">
-                              {memberName(members.find((m) => m.userId === payerId))}
+                              {memberName(payerOptions.find((m) => m.userId === payerId))}
                             </span>
                           </div>
                           <div className="border-t border-border pt-2 mt-2">
@@ -829,7 +828,7 @@ const validateStep2 = () => {
                                   className="inline-flex items-center gap-1 rounded-md bg-secondary/5 px-2.5 py-1 text-xs text-text"
                                 >
                                   <UserIcon className="h-3 w-3 text-text-muted" aria-hidden="true" />
-                                  {memberName(members.find((m) => m.userId === uid))}
+                                  {memberName(participants.find((m) => m.userId === uid))}
                                 </span>
                               ))}
                             </div>

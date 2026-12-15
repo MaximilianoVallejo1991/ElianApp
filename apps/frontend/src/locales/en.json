@@ -99,6 +99,8 @@
     "each": "each",
     "noParticipants": "Select at least one participant.",
     "selectPayer": "Please select a payer.",
+    "departedMember": "{{name}} (no longer in the group)",
+    "formerMember": "Former member",
     "percentageSumError": "Split percentages must sum to 100%.",
     "percentagePositive": "Each participant must have a positive percentage.",
     "sharedCostsNegative": "Shared costs cannot be negative.",
@@ -204,6 +206,9 @@
     "generateClaimLink": "Generate claim link",
     "generateClaimLinkTitle": "Generate a one-time claim link",
     "errors": {
+      "CANNOT_REMOVE_WITH_DEBTS": "This member cannot be removed while they have debts or pending payments.",
+      "PENDING_COLLECTIVE_LEAVE": "You are part of a pending collective expense. It must be completed or deleted before you can leave.",
+      "PENDING_COLLECTIVE_REMOVE": "This member is part of a pending collective expense. Complete or delete it first.",
       "NICKNAME_EXISTS": "That name is already used by a member of this group.",
       "GROUP_FULL": "This group has reached its 10-member limit, and a placeholder would use one of those slots.",
       "FORBIDDEN": "Only the group owner can perform this action.",

@@ -65,7 +65,10 @@ export default function MemberManagementPanel({
       await onRemoveMember(userId);
       setConfirmRemoveFor(null);
     } catch (err) {
-      setError(err.message || t('member.failedRemove'));
+      const key = resolveErrorKey(err.code, 'memberRemove');
+      setError(
+        key === 'common.errorUnknown' ? err.message || t('member.failedRemove') : t(key),
+      );
     } finally {
       setRemovingId(null);
     }

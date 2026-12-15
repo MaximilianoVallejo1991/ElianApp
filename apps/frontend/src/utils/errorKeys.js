@@ -8,6 +8,14 @@
 const FALLBACK_KEY = 'common.errorUnknown';
 
 const ERROR_KEYS = {
+  memberLeave: {
+    PENDING_COLLECTIVE_EXPENSE: 'member.errors.PENDING_COLLECTIVE_LEAVE',
+  },
+  memberRemove: {
+    CANNOT_REMOVE_WITH_DEBTS: 'member.errors.CANNOT_REMOVE_WITH_DEBTS',
+    PENDING_COLLECTIVE_EXPENSE: 'member.errors.PENDING_COLLECTIVE_REMOVE',
+    FORBIDDEN: 'member.errors.FORBIDDEN',
+  },
   placeholderCreate: {
     NICKNAME_EXISTS: 'member.errors.NICKNAME_EXISTS',
     GROUP_FULL: 'member.errors.GROUP_FULL',
